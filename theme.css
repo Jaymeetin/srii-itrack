@@ -1943,3 +1943,39 @@ body.scan-open{overflow:hidden}
   .sample-row{grid-template-columns:1fr}
   .sample-actions{justify-content:flex-start}
 }
+
+/* ---------------------------------------------------------------------
+   27  Camera that stays open, one-PDF offer, over-30-MB help
+   --------------------------------------------------------------------- */
+.scan-camera{position:fixed;inset:0;z-index:2600;display:flex;flex-direction:column;background:#000;color:#fff}
+.scan-camera video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.cam-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:flex-start;gap:12px;padding:14px 16px 28px;
+  background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,0))}
+.cam-hint{flex:1;margin:0;font-size:14px;line-height:1.45;color:#fff}
+.cam-x{display:grid;place-items:center;flex:none;width:42px;height:42px;border:0;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;cursor:pointer}
+.cam-x svg{width:20px;height:20px}
+.cam-count{position:absolute;left:0;right:0;bottom:118px;margin:0;text-align:center;font-size:14px;font-weight:600;
+  text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
+.cam-bottom{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;
+  padding:16px 22px calc(18px + env(safe-area-inset-bottom,0px));background:#000}
+.cam-last{position:relative;justify-self:start;width:58px;height:58px;padding:0;border:2px solid #fff;border-radius:12px;
+  background:#1d2433 center/cover no-repeat;cursor:pointer}
+.cam-last span{position:absolute;top:-9px;right:-9px;display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;
+  border-radius:999px;background:var(--gold);color:#201500;font-size:12.5px;font-weight:800}
+.cam-shutter{display:grid;place-items:center;width:78px;height:78px;padding:5px;border:4px solid #fff;border-radius:50%;background:transparent;cursor:pointer}
+.cam-shutter span{display:block;width:100%;height:100%;border-radius:50%;background:#fff;transition:transform .1s ease}
+.cam-shutter:active span{transform:scale(.86)}
+.cam-shutter:focus-visible,.cam-last:focus-visible,.cam-done:focus-visible,.cam-x:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.cam-done{justify-self:end;min-height:44px;padding:10px 18px;border:0;border-radius:999px;background:#fff;color:#0b1a3a;font:inherit;font-weight:700;cursor:pointer}
+.cam-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.cam-flash.go{animation:itrack-cam-flash .28s ease-out}
+@keyframes itrack-cam-flash{from{opacity:.75}to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.cam-flash.go{animation:none}}
+.iu-help{margin:10px 0 0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--note-bg)}
+.iu-help p{margin:0;font-size:13.5px;line-height:1.5;color:var(--text-2)}
+.iu-help.is-over{border-color:transparent;background:var(--bad-bg)}
+.iu-help.is-over p{color:var(--bad)}
+.iu-help-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.iu-help-actions .btn{min-height:40px}
+.iu-help-actions svg{width:16px;height:16px}
+@media(max-width:620px){.iu-help-actions .btn{flex:1 1 100%;justify-content:center}}

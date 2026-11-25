@@ -14,7 +14,7 @@ const LEGACY_SCHOOL_EXCEPTION_IDS=new Set([
  "68ece6a5-941c-4385-8062-5e4223877b60", // SINUNDOLAN ES
  "d526729d-ee5e-4c1a-87f9-77f513c8778b"  // BUGO CS
 ]);
-const MB=30*1024*1024;
+const MB=30*1024*1024,TWO_MB=2*1024*1024,ONE_MB=1024*1024;
 async function withDeadline(promise,label,ms=18000){
  let timer;
  try{
@@ -124,7 +124,7 @@ function markPanel(){
    '<img class="iu-image" alt="Preview of the selected picture" hidden>'+
    '<div class="iu-actions"><button type="button" class="btn alt iu-compress" disabled>Compress Pictures</button>'+
     '<button type="button" class="btn iu-upload" disabled>Upload to Google Drive</button></div><div class="iu-progress" hidden role="status" aria-live="polite"><span class="iu-progress-label">Preparing upload…</span><progress class="iu-progress-bar" max="100"></progress></div>'+
-   '<p class="iu-limits">30 MB in total for the files you upload together; a routed document also shares one 30 MB total across all its attachments. No fixed file-count limit. Images compress automatically on your device. PDF and Office files keep their format; Office files with macros are refused. For oversized PDFs, <a href="https://www.ilovepdf.com/compress_pdf" target="_blank" rel="noopener noreferrer">use iLovePDF Compress PDF ↗</a> only where document privacy permits.</p>'+
+   '<p class="iu-limits">30 MB in total for the files you upload together; a routed document also shares one 30 MB total across all its attachments. No fixed file-count limit. Pictures over 2 MB are made smaller automatically on your device, and several pictures can become one PDF. PDF and Office files keep their format.</p>'+
    '<div class="iu-history" aria-live="polite"><h4>Submission history</h4><div class="iu-history-list">Select a requirement to view its records.</div></div>'+
   '</div>'+
   '<div class="iu-message" hidden aria-live="polite"></div>';
@@ -185,10 +185,44 @@ function updateFile(node){
    helperApi().copySelect('class="iu-copy-type" data-index="'+i+'"',x.type)+
    '<button type="button" class="btn tiny alt iu-remove" data-index="'+i+'" aria-label="Remove '+esc(x.file.name)+'">Remove</button></div>').join("")+'</div>'+
   '<p class="iu-total'+(over?' is-over':'')+'">'+list.length+' file'+(list.length===1?'':'s')+' · <strong>'+size(total)+'</strong> of 30 MB'+
-   (over?' · over the limit: remove or compress files':untyped?' · choose a copy type for '+(untyped===1?'the remaining file':untyped+' files'):'')+'</p>':
+   (over?' · over the limit':untyped?' · choose a copy type for '+(untyped===1?'the remaining file':untyped+' files'):'')+'</p>'+
+  helpBar(list,total,over):
   'No files selected';
  preview(node);
  setProcessing(node,false);
+}
+const isPicture=x=>mimeFor(x.file).startsWith("image/");
+// Over 30 MB: say so and offer the two fixes. Two or more pictures: offer one PDF.
+function helpBar(list,total,over){
+ const pics=list.filter(isPicture).length;
+ const combine=pics>=2&&window.ITRACK_SCAN?'<button type="button" class="btn '+(over?'':'alt ')+'iu-combine-btn">'+(window.ITRACK_ICON?.('fileText')||'')+'Make the '+pics+' pictures one PDF</button>':'';
+ const squeeze=pics?'<button type="button" class="btn alt iu-compress-all">Compress all pictures</button>':'';
+ if(over)return '<div class="iu-help is-over" role="alert"><p><strong>'+size(total)+' is more than the 30 MB limit.</strong> '+
+  (pics?'Compress all pictures, put them into one PDF, or remove some files above.':'Remove some files above, or make a large PDF smaller first.')+'</p>'+
+  (combine||squeeze?'<div class="iu-help-actions">'+combine+squeeze+'</div>':'')+'</div>';
+ if(combine)return '<div class="iu-help"><p>You have <strong>'+pics+' pictures</strong>. One PDF is easier for the District to check, and usually smaller.</p>'+
+  '<div class="iu-help-actions">'+combine+'</div></div>';
+ return '';
+}
+// Open the scan window with the pictures already in it (order, turn or take out pages), then swap them for the PDF.
+function combinePictures(node){
+ const pics=(node._iuFiles||[]).filter(isPicture);
+ if(pics.length<1||!window.ITRACK_SCAN)return;
+ window.ITRACK_SCAN.open({
+  files:pics.map(x=>x.file),clean:false,namePrefix:"Pictures",doneLabel:"Make one PDF",
+  title:"Put "+pics.length+" pictures into one PDF",
+  intro:"Check the order. Turn or take out pages, then make the PDF. It replaces the pictures in your list.",
+  onDone:(file,info)=>{
+   if(!node.isConnected)return;
+   const types=[...new Set(pics.map(x=>x.type).filter(Boolean))];
+   node._iuFiles=[...(node._iuFiles||[]).filter(x=>!pics.includes(x)),{original:file,file,type:types.length===1?types[0]:""}];
+   if(node._iuKind==="announcement"){
+    node._iuConfirmed=false;
+    const check=node.querySelector(".iu-confirm-input");if(check)check.checked=false;
+   }
+   updateFile(node);
+   notify(node,"Done: "+(info?.pages||pics.length)+" pictures are now one PDF ("+size(file.size)+")"+(info?.smaller?", made smaller to fit 30 MB":"")+". Check the list, then upload.","success");
+  }});
 }
 async function initialize(node,kind){
  try{
@@ -303,7 +337,7 @@ async function initialize(node,kind){
   // Camera scan: the photos become one PDF, added like any chosen file, marked "Scanned copy".
   node.querySelector(".iu-scan")?.addEventListener("click",()=>{
    if(!window.ITRACK_SCAN){notify(node,"The camera scan is still loading. Try again in a moment.","error");return;}
-   window.ITRACK_SCAN.open({onDone:file=>{
+   window.ITRACK_SCAN.open({onDone:(file,info)=>{
     if(!node.isConnected)return;
     node._iuFiles=[...(node._iuFiles||[]),{original:file,file,type:"scanned_copy"}];
     if(kind==="announcement"){
@@ -312,7 +346,7 @@ async function initialize(node,kind){
      if(check)check.checked=false;
     }
     updateFile(node);
-    notify(node,"Scanned PDF added: "+file.name+". Check the list below, then upload.","success");
+    notify(node,"Scanned PDF added: "+(info?.pages?info.pages+" page"+(info.pages===1?"":"s")+", ":"")+size(file.size)+(info?.smaller?", made smaller to fit 30 MB":"")+". Check the list below, then upload.","success");
    }});
   });
   const input=node.querySelector(".iu-input");
@@ -329,13 +363,14 @@ async function initialize(node,kind){
     if(check)check.checked=false;
    }
    node._iuPreparing=true;setProcessing(node,true);
-   if(usable.some(f=>mimeFor(f).startsWith("image/")))notify(node,"Automatically compressing pictures on your device…");
-   const added=[];
+   const big=usable.filter(f=>mimeFor(f).startsWith("image/")&&f.size>TWO_MB);
+   const added=[];let done=0;
    for(const original of usable){
     let file=original;
-    if(mimeFor(original).startsWith("image/")){
+    if(big.includes(original)){
+     done++;notify(node,"Making pictures over 2 MB smaller on your device… "+done+" of "+big.length);
      // A damaged picture must never leave the panel stuck on "preparing".
-     try{file=await Promise.race([window.ITRACK_UPLOAD.optimizeImage(original),new Promise(resolve=>setTimeout(()=>resolve(original),8000))]);}catch(_){file=original;}
+     try{file=await Promise.race([window.ITRACK_UPLOAD.shrinkPicture(original,TWO_MB),new Promise(resolve=>setTimeout(()=>resolve(original),15000))]);}catch(_){file=original;}
     }
     added.push({original,file,type:""});
    }
@@ -344,7 +379,10 @@ async function initialize(node,kind){
    node._iuFiles=[...(node._iuFiles||[]),...added.filter(x=>!known.has(x.original.name+":"+x.original.size))];
    node._iuPreparing=false;
    if(unsupported.length)notify(node,"Skipped "+unsupported.length+" unsupported or empty file(s). Choose PDF, Word, Excel, PowerPoint, JPG, PNG or WebP.","error");
-   else node.querySelector(".iu-message").hidden=true;
+   else if(big.length){
+    const saved=added.reduce((sum,x)=>sum+(x.original.size-x.file.size),0);
+    notify(node,big.length+" picture"+(big.length===1?" was":"s were")+" over 2 MB and made smaller"+(saved>0?" (saved "+size(saved)+")":"")+". Check that the text is still readable.","success");
+   }else node.querySelector(".iu-message").hidden=true;
    updateFile(node);
   });
   // One listener serves every row: copy type choice and Remove.
@@ -354,7 +392,10 @@ async function initialize(node,kind){
    item.type=pick.value;updateFile(node);
   });
   node.querySelector(".iu-selection").addEventListener("click",event=>{
-   const remove=event.target.closest(".iu-remove");if(!remove||node.dataset.processing==="yes")return;
+   if(node.dataset.processing==="yes")return;
+   if(event.target.closest(".iu-combine-btn")){combinePictures(node);return;}
+   if(event.target.closest(".iu-compress-all")){compress(node);return;}
+   const remove=event.target.closest(".iu-remove");if(!remove)return;
    node._iuFiles.splice(Number(remove.dataset.index),1);updateFile(node);
   });
   select.addEventListener("change",()=>updateTarget(node,kind));
@@ -429,29 +470,18 @@ async function refreshHistory(node,kind){
 async function compress(node){
  const pictures=(node._iuFiles||[]).filter(x=>/^image\//.test(mimeFor(x.original)));
  if(!pictures.length){notify(node,"Choose a picture first. PDF and Office files are kept as they are, without compression.","error");return;}
- let saved=0;
+ let saved=0;node._iuPreparing=true;setProcessing(node,true);
  try{
-  for(const item of pictures){
-   const bmp=await createImageBitmap(item.original);
-   const scale=Math.min(1,2100/Math.max(bmp.width,bmp.height));
-   const canvas=document.createElement("canvas");
-   canvas.width=Math.max(1,Math.round(bmp.width*scale));
-   canvas.height=Math.max(1,Math.round(bmp.height*scale));
-   const ctx=canvas.getContext("2d",{alpha:false});
-   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-   ctx.drawImage(bmp,0,0,canvas.width,canvas.height);
-   bmp.close?.();
-   const blob=await new Promise(ok=>canvas.toBlob(ok,"image/webp",0.84));
-   if(!blob)throw Error("Image compression is unavailable on this browser.");
-   if(blob.size<item.file.size){
-    saved+=item.file.size-blob.size;
-    item.file=new File([blob],item.original.name.replace(/\.[^.]+$/,"").slice(0,150)+"-compressed.webp",{type:"image/webp"});
-   }
+  for(let i=0;i<pictures.length;i++){
+   const item=pictures[i];
+   notify(node,"Compressing pictures… "+(i+1)+" of "+pictures.length);
+   const smaller=await window.ITRACK_UPLOAD.shrinkPicture(item.original,ONE_MB);
+   if(smaller.size<item.file.size){saved+=item.file.size-smaller.size;item.file=smaller;}
   }
-  notify(node,saved?"Compression complete: saved "+size(saved)+". Inspect the pictures to ensure all text is readable.":
+  notify(node,saved?"Compression complete: saved "+size(saved)+". Check that the text in the pictures is still readable.":
    "The pictures are already as small as they can be; nothing was changed.",saved?"success":"");
-  updateFile(node);
  }catch(e){notify(node,"Compression failed: "+(e?.message||String(e)),"error");}
+ finally{node._iuPreparing=false;updateFile(node);}
 }
 function updateUploadPhase(node,message,pct=null){
  const area=node.querySelector(".iu-progress");if(!area)return;

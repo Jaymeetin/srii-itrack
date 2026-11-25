@@ -36,6 +36,42 @@ async function optimizeImage(file) {
   return file;
  } finally { if (bitmap && typeof bitmap.close === "function") bitmap.close(); }
 }
+// Make a picture smaller until it is at most "target" bytes, in steps that
+// keep text readable. WebP where the browser can make it, otherwise JPEG
+// (iPhones cannot make WebP, so they used to keep the big original).
+const TWO_MB = 2 * 1024 * 1024;
+async function shrinkPicture(file, target = TWO_MB) {
+ if (!mimeFor(file).startsWith("image/") || file.size === 0 || file.size <= target) return file;
+ let bitmap;
+ try { bitmap = await createImageBitmap(file, {imageOrientation:"from-image"}); }
+ catch (_) { return file; }
+ try {
+  const steps = [[2400,.88],[2000,.8],[1700,.72],[1400,.64],[1200,.56]];
+  const base = file.name.replace(/\.[^.]+$/, "").replace(/-compressed$/, "").slice(0,140);
+  let best = file;
+  for (const [side, quality] of steps) {
+   const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+   const canvas = document.createElement("canvas");
+   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+   const ctx = canvas.getContext("2d", {alpha:false});
+   if (!ctx) break;
+   ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   let blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+   if (!blob || blob.type !== "image/webp") blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+   if (blob && blob.size < best.size) {
+    const ext = blob.type === "image/webp" ? "webp" : "jpg";
+    best = new File([blob], base + "-compressed." + ext, {type:blob.type, lastModified:file.lastModified});
+   }
+   if (best.size <= target) break;
+  }
+  return best;
+ } catch (error) {
+  console.warn("Picture could not be made smaller; keeping original:", error);
+  return file;
+ } finally { if (bitmap && typeof bitmap.close === "function") bitmap.close(); }
+}
 async function prepare(files, onProgress) {
  const output=[];
  for (let i=0;i<files.length;i++) {
@@ -113,5 +149,5 @@ function progressDialog(title) {
   close(){overlay.remove();}
  };
 }
-window.ITRACK_UPLOAD = Object.freeze({LIMIT,fmt,mimeFor,PDF_URL,sizeError,prepare,optimizeImage,upload,progressDialog,COPY_TYPES,copyLabel,copySelect,copyTag});
+window.ITRACK_UPLOAD = Object.freeze({LIMIT,TWO_MB,fmt,mimeFor,PDF_URL,sizeError,prepare,optimizeImage,shrinkPicture,upload,progressDialog,COPY_TYPES,copyLabel,copySelect,copyTag});
 })();
