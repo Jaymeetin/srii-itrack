@@ -100,37 +100,173 @@ function footer(kind){
  return '<div class="footer artwork-footer '+(isEnd?'endorsement':'transmittal')+'">'+
   '<img class="sample-foot-graphic" src="'+url+'" alt="Original '+(isEnd?'Bugo District':'Schools Division of Antique')+' footer from Word sample"></div>';
 }
-function render(t,items,kind,people=[],schools=[]){
- const submitter=people.find(p=>p.id===t.assigned_submitter)||{
-  name:items.find(i=>i.ao_sender_is_submitted)?.ao_sender_name||'',
-  position:items.find(i=>i.ao_sender_is_submitted)?.ao_sender_position||''};
- const school=t.authorized_school_name||submitter.school_name||'San Remigio II District';
- const schoolAddress=school+', San Remigio, Antique';
+const BLANK=n=>'_'.repeat(n);
+const slug=x=>String(x).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'x';
+// Saved letter changes are rebuilt from plain text plus bold, italic, underline
+// and line breaks only, so nothing else can ever reach the printout.
+function cleanHtml(html){
+ const doc=new DOMParser().parseFromString('<div>'+String(html??'')+'</div>','text/html');
+ const walk=node=>[...node.childNodes].map(n=>{
+  if(n.nodeType===3)return esc(n.nodeValue);
+  if(n.nodeType!==1)return '';
+  const tag=n.tagName.toLowerCase(),inner=walk(n);
+  if(tag==='br')return '<br>';
+  if(tag==='b'||tag==='strong')return inner?'<strong>'+inner+'</strong>':'';
+  if(tag==='i'||tag==='em')return inner?'<em>'+inner+'</em>':'';
+  if(tag==='u')return inner?'<u>'+inner+'</u>':'';
+  if(tag==='div'||tag==='p')return inner+'<br>';
+  return inner;
+ }).join('');
+ return walk(doc.body.firstChild||doc.body).replace(/(<br>)+$/,'');
+}
+const EDIT_CSS=`
+.ed{border-radius:2px;outline:1px dashed transparent;outline-offset:1px;cursor:text;transition:background-color .12s}
+.ed:hover{outline-color:#8fb0e8;background:#f1f6ff}
+.ed:focus{outline:2px solid #1f5fd1;outline-offset:1px;background:#fff}
+.ed:empty::before{content:"(empty)";color:#b4b4b4;font-weight:400}
+`;
+/* opts.edits: saved changes, keyed by their place in the letter.
+   opts.editable: mark every piece of text so it can be changed in the editor.
+   The person bringing the documents, their position and school are blank
+   lines unless filled in (bearer.*). */
+function render(t,items,kind,people=[],schools=[],opts={}){
+ const edits=opts.edits&&typeof opts.edits==='object'?opts.edits:{};
+ const editable=!!opts.editable;
+ const has=k=>Object.prototype.hasOwnProperty.call(edits,k);
+ const wrap=(k,content,tag,cls)=>'<'+tag+((cls||editable)?' class="'+[cls,editable?'ed':''].filter(Boolean).join(' ')+'"':'')+
+  (editable?' data-k="'+esc(k)+'" contenteditable="true" spellcheck="false"':'')+'>'+content+'</'+tag+'>';
+ const E=(k,def,tag='span',cls='')=>wrap(k,has(k)?cleanHtml(edits[k]):def,tag,cls);
+ const bearerDefault={'bearer.name':'','bearer.position':'','bearer.school':esc(t.authorized_school_name||'')};
+ const B=(k,n,tag='span',cls='')=>{
+  let content=has(k)?cleanHtml(edits[k]):bearerDefault[k];
+  if(!String(content).replace(/<br>/g,'').trim())content=BLANK(n);
+  return wrap(k,content,tag,cls);
+ };
  const sorted=[...items].filter(i=>i.division_status!=='cancelled').sort((a,b)=>String(a.document_type||'').localeCompare(String(b.document_type||''))||String(a.document_label||'').localeCompare(String(b.document_label||'')));
+ // Endorsement signer: the one saved on the transmittal (OIC-PSDS unless the preparer chose someone else).
+ const endorser=t.signer_name&&t.signer_position&&t.signer_office?{name:t.signer_name,position:t.signer_position,office:t.signer_office}:ENDORSER;
  const pages=[];
  for(const type of (kind==='both'?['endorsement','transmittal']:[kind])){
   const chunks=[];for(let i=0;i<sorted.length;i+=12)chunks.push(sorted.slice(i,i+12));if(!chunks.length)chunks.push([]);
   chunks.forEach((list,idx)=>{
    let lastCat='',number=idx*12;
-   // Endorsement signer: the one saved on the transmittal (OIC-PSDS unless the preparer chose someone else).
-   const endorser=t.signer_name&&t.signer_position&&t.signer_office?{name:t.signer_name,position:t.signer_position,office:t.signer_office}:ENDORSER;
-   const actor=type==='endorsement'?endorser:{name:submitter.name||'________________________',position:submitter.position||'Administrative Officer II',office:submitter.school_name||'San Remigio II District'};
-   const signer=esc(actor.name),position=esc(actor.position),office=esc(actor.office);
    const body=list.map(i=>{
     const cat=String(i.document_type||'DOCUMENTS').toUpperCase();
-    const category=type==='endorsement'&&cat!==lastCat?'<div class="category">'+esc(cat)+'</div>':'';lastCat=cat;
+    const category=type==='endorsement'&&cat!==lastCat?'<div class="category">'+E('cat:'+slug(cat),esc(cat))+'</div>':'';lastCat=cat;
     const origin=schools.find(s=>s.id===i.school_id)?.name||'';
-    return category+'<div class="item">'+(++number)+'. <strong>'+esc(origin?origin+' — '+i.document_label:i.document_label)+'</strong><span class="item-id">'+esc(i.tracking_number||'')+'</span>'+
-     (type==='transmittal'?'<div class="item-sender">'+(i.ao_sender_is_submitted?'Submitted by: ':'AO of record: ')+esc(i.ao_sender_name||'Not recorded')+'</div>':'')+'</div>';
+    return category+'<div class="item">'+(++number)+'. <strong>'+E('item:'+i.id,esc(origin?origin+' — '+i.document_label:i.document_label))+'</strong>'+
+     '<span class="item-id">'+E('itemid:'+i.id,esc(i.tracking_number||''))+'</span>'+
+     (type==='transmittal'?E('sender:'+i.id,esc((i.ao_sender_is_submitted?'Submitted by: ':'AO of record: ')+(i.ao_sender_name||'Not recorded')),'div','item-sender'):'')+'</div>';
    }).join('');
-   const signature=idx===chunks.length-1?'<div class="signature '+(type==='endorsement'?'endorse-signature':'ao-signature')+'">'+(type==='transmittal'?'<div class="signature-caption">Prepared and Submitted By:</div>':'')+'<strong>'+signer+'</strong>'+position+'<div>'+office+'</div>'+(type==='transmittal'?'<div class="sign-date">'+dt(t.created_at)+'<div>Date</div></div>':'')+'</div>':'';
+   const last=idx===chunks.length-1;
+   const signature=!last?'':type==='endorsement'?
+    '<div class="signature endorse-signature"><strong>'+E('end.sig.name',esc(endorser.name))+'</strong>'+
+     E('end.sig.position',esc(endorser.position),'div')+E('end.sig.office',esc(endorser.office),'div')+'</div>':
+    '<div class="signature ao-signature">'+E('tr.sig.caption','Prepared and Submitted By:','div','signature-caption')+
+     '<strong>'+B('bearer.name',32)+'</strong>'+B('bearer.position',26,'div')+B('bearer.school',30,'div')+
+     '<div class="sign-date">'+E('tr.sig.date',esc(dt(t.created_at)),'div')+E('tr.sig.datecap','Date','div')+'</div></div>';
    const content=type==='endorsement'?
-    '<h1>ENDORSEMENT</h1><div class="doc-date">Date: '+dt(t.created_at)+'</div><p class="intro endorse-intro">Respectfully forwarded from the District of San Remigio II to the Schools Division Office, herein authorizing <strong>'+esc(submitter.name||'________________')+'</strong>, '+esc(submitter.position||'Administrative Officer II')+' of <strong>'+esc(school)+'</strong>, San Remigio, Antique the following documents:</p>':
-    '<h2>Transmittal of Documents for Submission to the Division Office</h2><p class="intro">This is to certify that I personally checked the documents coming from our school/district for submission to the Division Office. This ensures that the undersigned did the document checking/examination in terms of completeness and accuracy, utilization of SDO prescribed templates/forms, and schedule of submission of documents, to wit:</p><div class="list-heading">LIST OF DOCUMENTS FOR SUBMISSION:</div>';
+    '<h1>'+E('end.title','ENDORSEMENT')+'</h1><div class="doc-date">'+E('end.date',esc('Date: '+dt(t.created_at)))+'</div>'+
+    '<p class="intro endorse-intro">'+E('end.intro.a','Respectfully forwarded from the District of San Remigio II to the Schools Division Office, herein authorizing ')+
+     '<strong>'+B('bearer.name',28)+'</strong>'+E('end.intro.b',', ')+B('bearer.position',22)+E('end.intro.c',' of ')+
+     '<strong>'+B('bearer.school',26)+'</strong>'+E('end.intro.d',', San Remigio, Antique the following documents:')+'</p>':
+    '<h2>'+E('tr.title','Transmittal of Documents for Submission to the Division Office')+'</h2>'+
+    E('tr.intro','This is to certify that I personally checked the documents coming from our school/district for submission to the Division Office. This ensures that the undersigned did the document checking/examination in terms of completeness and accuracy, utilization of SDO prescribed templates/forms, and schedule of submission of documents, to wit:','p','intro')+
+    E('tr.listhead','LIST OF DOCUMENTS FOR SUBMISSION:','div','list-heading');
    pages.push('<section class="sheet">'+header(type)+content+body+signature+footer(type)+'</section>');
   });
  }
- return '<!doctype html><html><head><meta charset="utf-8"><title>Official Forms — SRII i-TRACK</title>'+printFonts+'<style>'+CSS+'</style></head><body>'+pages.join('')+'</body></html>';
+ return '<!doctype html><html><head><meta charset="utf-8"><title>Official Forms — SRII i-TRACK</title>'+printFonts+'<style>'+CSS+(editable?EDIT_CSS:'')+'</style></head><body>'+pages.join('')+'</body></html>';
+}
+/* Letter editor: the letters in a frame where every marked piece of text can be
+   changed. The same piece shown twice (a document name in both letters, the
+   person's name) changes everywhere at once. Only changes from the original
+   wording are kept, plus the names, which are always kept.
+   build(edits, editable) -> html; onSave(edits); onPrint(edits, printWindow). */
+function collectEdits(doc){
+ const out={};
+ doc.querySelectorAll('[data-k]').forEach(el=>{
+  const k=el.dataset.k;if(Object.prototype.hasOwnProperty.call(out,k))return;
+  let v=cleanHtml(el.innerHTML);
+  if(k.startsWith('bearer.')&&/^[_\s]*$/.test(v.replace(/<br>/g,'')))v='';
+  out[k]=v;
+ });
+ return out;
+}
+const parseHtml=html=>new DOMParser().parseFromString(html,'text/html');
+function editLetters({build,base={},canSave=true,onSave,onPrint,title}={}){
+ if(document.querySelector('.letter-editor'))return;
+ const icon=n=>typeof window.ITRACK_ICON==='function'?window.ITRACK_ICON(n):'';
+ const names=edits=>Object.fromEntries(Object.entries(edits).filter(([k])=>k.startsWith('bearer.')));
+ const defaults=collectEdits(parseHtml(build(names(base),true)));
+ let saved={...base},dirty=false,busy=false;
+ const box=document.createElement('div');box.className='letter-editor';
+ box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Edit the letters before printing');
+ box.innerHTML='<header class="le-bar"><div class="le-text"><strong>'+esc(title||'Check and edit the letters')+'</strong>'+
+  '<span>Click any text to change it, for example how a document is named. Blank lines (____) stay blank for writing by hand.</span></div>'+
+  '<div class="le-actions"><span class="le-status" aria-live="polite">'+(canSave?'':'Changes are for this printout only')+'</span>'+
+  '<button type="button" class="btn alt" data-le="reset">Start over</button>'+
+  (canSave?'<button type="button" class="btn alt" data-le="save">Save</button>':'')+
+  '<button type="button" class="btn" data-le="print">'+icon('file')+'Print</button>'+
+  '<button type="button" class="le-close" data-le="close" aria-label="Close the editor">'+icon('x')+'</button></div></header>'+
+  '<iframe class="le-frame" title="Letters to print"></iframe>';
+ document.body.append(box);document.body.classList.add('scan-open');
+ const frame=box.querySelector('.le-frame');
+ const status=text=>{box.querySelector('.le-status').textContent=text||'';};
+ const load=edits=>{frame.srcdoc=build(edits,true);};
+ frame.addEventListener('load',()=>{
+  const doc=frame.contentDocument;if(!doc)return;
+  doc.addEventListener('input',e=>{
+   const el=e.target.closest&&e.target.closest('[data-k]');if(!el)return;
+   dirty=true;status(canSave?'Not saved yet':'Changes are for this printout only');
+   doc.querySelectorAll('[data-k]').forEach(other=>{if(other!==el&&other.dataset.k===el.dataset.k)other.innerHTML=el.innerHTML;});
+  });
+  // Paste as plain text, so copied colours and fonts do not end up on the letter.
+  doc.addEventListener('paste',e=>{
+   if(!(e.target.closest&&e.target.closest('[data-k]')))return;
+   e.preventDefault();
+   doc.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'));
+  });
+ });
+ const current=()=>{
+  const now=collectEdits(frame.contentDocument||parseHtml(''));
+  const out={};
+  for(const [k,v] of Object.entries(saved))if(!Object.prototype.hasOwnProperty.call(now,k))out[k]=v;   // pieces not shown this time
+  for(const [k,v] of Object.entries(now))if(k.startsWith('bearer.')||v!==defaults[k])out[k]=v;
+  return out;
+ };
+ const close=()=>{box.remove();if(!document.querySelector('.scan-backdrop,.letter-editor'))document.body.classList.remove('scan-open');document.removeEventListener('keydown',onKey);};
+ const tryClose=()=>{if(busy)return;if(dirty&&canSave&&!confirm('Close without saving your changes to the letters?'))return;close();};
+ const onKey=e=>{if(e.key==='Escape')tryClose();};
+ document.addEventListener('keydown',onKey);
+ const save=async edits=>{await onSave(edits);saved=edits;dirty=false;status('Saved');};
+ box.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-le]');if(!b||busy)return;
+  const what=b.dataset.le;
+  if(what==='close'){tryClose();return;}
+  if(what==='reset'){
+   if(!confirm('Go back to the original wording? The names you filled in stay.'))return;
+   load(names(current()));dirty=true;status(canSave?'Not saved yet':'');return;
+  }
+  if(what==='save'){
+   busy=true;status('Saving…');
+   try{await save(current());}catch(err){status('Could not save: '+(err?.message||err));}
+   busy=false;return;
+  }
+  if(what==='print'){
+   const w=window.open('','_blank');          // opened now, so the browser allows it
+   if(!w){status('Allow pop-ups for this site to print.');return;}
+   busy=true;const edits=current();
+   if(canSave&&(dirty||JSON.stringify(edits)!==JSON.stringify(saved))){
+    status('Saving…');
+    try{await save(edits);}catch(err){status('Not saved ('+(err?.message||err)+'). Printing anyway.');}
+   }
+   try{await onPrint(edits,w);busy=false;close();}
+   catch(err){busy=false;w.close();status(err?.message||String(err));}
+  }
+ });
+ load(base);
+ box.querySelector('[data-le="print"]').focus();
 }
 // Retrieval uses the exact header and footer of the outgoing Division transmittal.
 // Recorded AO of each item and individual receiver signatures remain visible.
@@ -233,5 +369,5 @@ function renderPickupSlip(retriever,items){
  return '<!doctype html><html><head><meta charset="utf-8"><title>Division Retrieval Slip — SRII i-TRACK</title>'+
   printFonts+'<style>'+CSS+RETRIEVAL_CSS+PICKUP_CSS+'</style></head><body>'+pages.join('')+'</body></html>';
 }
-window.ITRACK_PRINT={render,renderRetrievalSlip,renderPickupSlip,ENDORSER:Object.freeze({...ENDORSER})};
+window.ITRACK_PRINT={render,renderRetrievalSlip,renderPickupSlip,editLetters,cleanHtml,ENDORSER:Object.freeze({...ENDORSER})};
 })();

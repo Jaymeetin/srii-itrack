@@ -2314,6 +2314,7 @@ async function loadProofs(kind,id){
  const box=document.querySelector('[data-proof-box="'+CSS.escape(key)+'"]'),args=state.proofArgs[key];
  if(box&&args){const html=window.ITRACK_PROOF.panel({...args,st:next});if(html)box.outerHTML=html;else box.remove();}
 }
+const letterText=html=>{const d=document.createElement('div');d.innerHTML=String(html||'').replace(/<br>/g,' ');return (d.textContent||'').trim();};
 function divisionPage(){
  const data=state.divisionData||{},ts=data.transmittals||[],items=data.items||[],people=data.people||[];
  const activeId=state.divisionSelected&&ts.some(t=>t.id===state.divisionSelected)?state.divisionSelected:ts[0]?.id;
@@ -2433,11 +2434,12 @@ function divisionPage(){
    const isPsds=!t.signer_name||t.signer_name===PSDS.name;
    const signerLocked=!!t.dispatched_at||!(t.prepared_by===mineId||yesAdmin());
    const sub=people.find(p=>p.id===t.assigned_submitter);
-   const aoName=sub?.name||activeItems.find(i=>i.ao_sender_is_submitted)?.ao_sender_name||'Name unavailable';
-   const aoPos=sub?.position||activeItems.find(i=>i.ao_sender_is_submitted)?.ao_sender_position||'Administrative Officer II';
-   body='<p class="guide-lead">Print the endorsement and the transmittal, sign them, and bring them with the documents. Printing never changes a document\'s status.</p>'+
+   const pe=t.print_edits||{},plain=k=>Object.prototype.hasOwnProperty.call(pe,k)?letterText(pe[k]):'';
+   const bearerName=plain('bearer.name'),bearerPos=plain('bearer.position');
+   const bearerSchool=Object.prototype.hasOwnProperty.call(pe,'bearer.school')?plain('bearer.school'):(t.authorized_school_name||'');
+   body='<p class="guide-lead">Check and edit the endorsement and the transmittal, print them, sign them, and bring them with the documents. Printing never changes a document\'s status.</p>'+
     '<div class="sign-grid">'+
-     '<div class="sign-card"><small>Transmittal is signed by</small><strong>'+esc(aoName)+'</strong><span>'+esc(aoPos)+'</span></div>'+
+     '<div class="sign-card"><small>Transmittal is signed by</small><strong>The person bringing the documents</strong><span>'+(bearerName?esc(bearerName):'Blank, to write by hand')+'</span></div>'+
      '<div class="sign-card"><label for="trans-signer-choice"><small>Endorsement is signed by</small></label>'+
       '<select id="trans-signer-choice"'+(signerLocked?' disabled':'')+'>'+
        '<option value="psds"'+(isPsds?' selected':'')+'>OIC-PSDS · '+esc(PSDS.name)+'</option>'+
@@ -2449,8 +2451,16 @@ function divisionPage(){
        '<input id="trans-signer-office" placeholder="Office or designation" maxlength="150" value="'+esc(isPsds?'':t.signer_office)+'"'+(signerLocked?' disabled':'')+'></div>'+
       (signerLocked&&!t.dispatched_at?'<span class="small muted">Only the person who prepared this transmittal can change the signer.</span>':'')+
      '</div></div>'+
-    '<div class="field guide-field"><label for="trans-authorized-school">School named on the endorsement</label><input id="trans-authorized-school" value="'+esc(t.authorized_school_name||'')+'" placeholder="School of the person bringing the documents"'+(transmittalLocked?' disabled':'')+'></div>'+
-    foot(back(1),'<button class="btn" data-a="division-print"'+(!has?' disabled':'')+'>'+ico('file')+'Print endorsement and transmittal</button>')+
+    '<fieldset class="letter-names"><legend>Names on the letters</legend>'+
+     '<p class="small muted">Leave any of them blank to write it by hand after printing. You can also change any wording on the next screen.</p>'+
+     '<div class="letter-names-grid">'+
+      '<div class="field"><label for="letter-bearer-name">Person bringing the documents</label><input id="letter-bearer-name" maxlength="120" value="'+esc(bearerName)+'" placeholder="Blank"></div>'+
+      '<div class="field"><label for="letter-bearer-position">Position</label><input id="letter-bearer-position" maxlength="120" value="'+esc(bearerPos)+'" placeholder="Blank"></div>'+
+      '<div class="field"><label for="letter-bearer-school">School</label><input id="letter-bearer-school" maxlength="150" value="'+esc(bearerSchool)+'" placeholder="Blank"></div>'+
+     '</div>'+
+     (sub?'<button type="button" class="link-button" data-a="letter-fill-bearer">Fill in '+esc(sub.name)+'</button>':'')+
+    '</fieldset>'+
+    foot(back(1),'<button class="btn" data-a="division-print"'+(!has?' disabled':'')+'>'+ico('file')+'Edit and print the letters</button>')+
     '<details class="rt-more rt-more-block"><summary>More print options</summary>'+
     '<div class="field"><label for="division-print-kind">Print only one form</label><select id="division-print-kind"><option value="both" selected>Both (default)</option><option value="endorsement">Endorsement only</option><option value="transmittal">Transmittal only</option></select></div>'+
     '<div class="toolbar"><button class="btn alt" data-a="division-word"'+(!has?' disabled':'')+'>Download editable Word file</button>'+
@@ -3609,6 +3619,13 @@ async function click(e){
     await load();pop('Rightful owner updated. Original uploader and document history remain unchanged.');
    }finally{state.busy=false;}return;
   }
+  if(a==='letter-fill-bearer'){
+   const tr=state.divisionData.transmittals.find(x=>x.id===state.divisionSelected)||state.divisionData.transmittals[0];
+   const person=(state.divisionData.people||[]).find(p=>p.id===tr?.assigned_submitter);if(!person)return;
+   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v||'';};
+   set('letter-bearer-name',person.name);set('letter-bearer-position',person.position);set('letter-bearer-school',person.school_name);
+   return;
+  }
   if(a==='division-print'||a==='division-word'){
    const t=state.divisionData.transmittals.find(x=>x.id===state.divisionSelected)||state.divisionData.transmittals[0];if(!t)throw Error('Choose a transmittal.');
    if(!state.divisionData.items.some(item=>item.transmittal_id===t.id&&item.division_status!=='cancelled'))throw Error('Add at least one document before printing the transmittal.');
@@ -3621,12 +3638,32 @@ async function click(e){
     signer={name:field('trans-signer-name'),position:field('trans-signer-position'),office:field('trans-signer-office')};
     if(signer.name.length<2||signer.position.length<2||signer.office.length<2)throw Error('Enter the endorsement signer\'s name, position and office, or choose the OIC-PSDS.');
    }
-   const edits={p_transmittal:t.id,p_name:signer.name,p_position:signer.position,p_office:signer.office,p_school:document.getElementById('trans-authorized-school')?.value?.trim()||null};
-   if((edits.p_name!==t.signer_name||edits.p_position!==t.signer_position||edits.p_office!==t.signer_office||edits.p_school!==(t.authorized_school_name||null))&&!t.dispatched_at){
+   const bearer={name:field('letter-bearer-name'),position:field('letter-bearer-position'),school:field('letter-bearer-school')};
+   const edits={p_transmittal:t.id,p_name:signer.name,p_position:signer.position,p_office:signer.office,p_school:bearer.school||null};
+   const signerChanged=edits.p_name!==t.signer_name||edits.p_position!==t.signer_position||edits.p_office!==t.signer_office;
+   if((signerChanged||edits.p_school!==(t.authorized_school_name||null))&&!t.dispatched_at){
      const saved=await db.rpc('i_track_edit_transmittal_signer',edits);if(saved.error)throw saved.error;
      Object.assign(t,{signer_name:edits.p_name,signer_position:edits.p_position,signer_office:edits.p_office,authorized_school_name:edits.p_school});
    }
-   let qrImage='';if(window.QRCode){const div=document.createElement('div');div.style.cssText='position:absolute;left:-9999px';document.body.append(div);try{new QRCode(div,{text:location.origin+location.pathname+'?view=division&transmittal='+encodeURIComponent(t.id),width:160,height:160,correctLevel:QRCode.CorrectLevel.M});qrImage=div.querySelector('canvas')?.toDataURL('image/png')||'';}finally{div.remove();}}const kind=document.getElementById('division-print-kind')?.value||'both';if(!window.ITRACK_PRINT?.render)throw Error('Official print templates are not loaded. Refresh SRII i-TRACK.');const html=window.ITRACK_PRINT.render(t,state.divisionData.items.filter(i=>i.transmittal_id===t.id),kind,state.divisionData.people||[],state.schools);
+   // Letter wording: saved changes plus the names typed above (blank stays blank).
+   const base=Object.fromEntries(Object.entries(t.print_edits||{}).filter(([k])=>!(signerChanged&&k.startsWith('end.sig.'))));
+   base['bearer.name']=esc(bearer.name);base['bearer.position']=esc(bearer.position);base['bearer.school']=esc(bearer.school);
+   let qrImage='';if(window.QRCode){const div=document.createElement('div');div.style.cssText='position:absolute;left:-9999px';document.body.append(div);try{new QRCode(div,{text:location.origin+location.pathname+'?view=division&transmittal='+encodeURIComponent(t.id),width:160,height:160,correctLevel:QRCode.CorrectLevel.M});qrImage=div.querySelector('canvas')?.toDataURL('image/png')||'';}finally{div.remove();}}const kind=document.getElementById('division-print-kind')?.value||'both';if(!window.ITRACK_PRINT?.render)throw Error('Official print templates are not loaded. Refresh SRII i-TRACK.');
+   const letterItems=state.divisionData.items.filter(i=>i.transmittal_id===t.id),build=(e,editable)=>window.ITRACK_PRINT.render(t,letterItems,kind,state.divisionData.people||[],state.schools,{edits:e,editable});
+   const html=build(base,false);
+   if(a==='division-print'&&window.ITRACK_PRINT.editLetters){
+    const me=state.profile.id,canSave=t.prepared_by===me||t.assigned_submitter===me||yesAdmin();
+    window.ITRACK_PRINT.editLetters({build,base,canSave,title:'Check and edit the letters · '+t.transmittal_number,
+     onSave:async e=>{const {error}=await db.rpc('i_track_save_transmittal_print_edits',{p_transmittal:t.id,p_edits:e});if(error)throw error;t.print_edits=e;},
+     onPrint:async(e,w)=>{
+      w.document.write(build(e,false));w.document.close();
+      await Promise.all([...w.document.images].map(img=>img.complete?Promise.resolve():new Promise(done=>{img.onload=done;img.onerror=done;setTimeout(done,3500);})));
+      await w.document.fonts?.ready;w.focus();w.print();
+      state.divisionPrinted={...(state.divisionPrinted||{}),[t.id]:true};
+      state.divisionStep={...(state.divisionStep||{}),[t.id]:3};show();
+     }});
+    return;
+   }
    if(a==='division-word'){const link=document.createElement('a'),url=URL.createObjectURL(new Blob(['\\ufeff'+html],{type:'application/msword'}));link.href=url;link.download=t.transmittal_number+'.doc';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{const w=window.open('','_blank');if(!w)throw Error('Allow popups for printing.');w.document.write(html);w.document.close();await Promise.all([...w.document.images].map(img=>img.complete?Promise.resolve():new Promise(done=>{img.onload=done;img.onerror=done;setTimeout(done,3500);})));await w.document.fonts?.ready;w.focus();w.print();
     state.divisionPrinted={...(state.divisionPrinted||{}),[t.id]:true};
     state.divisionStep={...(state.divisionStep||{}),[t.id]:3};show();}return;
