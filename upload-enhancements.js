@@ -40,7 +40,7 @@ async function optimizeImage(file) {
 // keep text readable. WebP where the browser can make it, otherwise JPEG
 // (iPhones cannot make WebP, so they used to keep the big original).
 const TWO_MB = 2 * 1024 * 1024;
-async function shrinkPicture(file, target = TWO_MB) {
+async function shrinkPicture(file, target = TWO_MB, prefer = "image/webp") {
  if (!mimeFor(file).startsWith("image/") || file.size === 0 || file.size <= target) return file;
  let bitmap;
  try { bitmap = await createImageBitmap(file, {imageOrientation:"from-image"}); }
@@ -58,7 +58,7 @@ async function shrinkPicture(file, target = TWO_MB) {
    if (!ctx) break;
    ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,canvas.width,canvas.height);
    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-   let blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+   let blob = prefer === "image/webp" ? await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality)) : null;
    if (!blob || blob.type !== "image/webp") blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
    if (blob && blob.size < best.size) {
     const ext = blob.type === "image/webp" ? "webp" : "jpg";

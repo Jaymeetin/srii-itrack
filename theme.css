@@ -2008,3 +2008,17 @@ body.scan-open{overflow:hidden}
   .le-actions .btn{flex:1 1 auto;justify-content:center}
   .le-status{width:100%}
 }
+
+/* ---------------------------------------------------------------------
+   29  Route a document: stacking attachments
+   --------------------------------------------------------------------- */
+.route-attach{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px dashed var(--line-strong);border-radius:var(--r-md);background:var(--raised)}
+.route-attach-pick{display:flex;flex-wrap:wrap;gap:8px}
+.route-attach-pick .btn{cursor:pointer}
+.route-attach-pick svg{width:17px;height:17px}
+.route-attach .route-field-note{margin:0}
+.route-attach .iu-total{margin:0}
+.route-attach .iu-help{margin:0}
+.route-attach-msg{margin:0;padding:9px 12px;border-radius:var(--r-md);background:var(--note-bg);color:var(--note);font-size:13px}
+.route-attach-msg.is-bad{background:var(--bad-bg);color:var(--bad)}
+@media(max-width:620px){.route-attach-pick .btn{flex:1 1 100%;justify-content:center}}

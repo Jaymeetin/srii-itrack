@@ -1774,7 +1774,9 @@ function blankFormsHtml(){
   '<div class="field"><label for="tpl-ann">For an announcement <span class="muted">(optional)</span></label><select id="tpl-ann"><option value="">Not linked to an announcement</option>'+
    state.announcements.filter(a=>['open','closed'].includes(a.status)).map(a=>'<option value="'+esc(a.id)+'">'+esc((a.announcement_code?a.announcement_code+' — ':'')+a.title)+'</option>').join('')+'</select>'+
    '<p class="small muted">Linked templates also appear next to that requirement for schools.</p></div>'+
-  '<div class="field"><label for="tpl-file">File</label><input id="tpl-file" type="file" accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png"></div>'+
+  '<div class="field"><label for="tpl-file">File</label><input id="tpl-file" type="file" accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png">'+
+   (window.ITRACK_SCAN?'<div class="sample-pick"><button type="button" class="btn alt" data-a="tpl-scan">'+ico('camera')+'Or scan paper with camera</button>'+
+    '<span class="small muted" id="tpl-file-name">'+(state.templateFile?esc(state.templateFile.name+' · '+fileSize(state.templateFile.size)):'')+'</span></div>':'')+'</div>'+
   '<div class="toolbar"><button type="button" class="btn" data-a="template-upload">'+ico('upload')+'Upload template</button></div></div></details>':'';
  const card=t=>{const ann=annOf(t);
   return '<div class="file-card template-card" data-template-search="'+esc([t.title,t.description,t.file_name,ann?.announcement_code,ann?.title].join(' ').toLowerCase())+'">'+
@@ -2708,6 +2710,59 @@ function archivePage(){
   section('Archived announcements','They had files or submission records. Opening a file here is recorded, as everywhere else.',all.filter(x=>x.archive_kind==='archived'),'Nothing archived.')+
   section('Deleted announcements','No school had sent anything for them.',all.filter(x=>x.archive_kind==='removed'),'Nothing deleted.');
 }
+/* ---- Route a document: attachments stack up, with the same tools as the upload panels:
+   camera that stays open, pictures over 2 MB made smaller, pictures into one PDF,
+   help when over 30 MB. Kept in state so the list survives a redraw. ---- */
+const ROUTE_LIMIT=30*1024*1024;
+const routeIsPic=x=>/^image\//.test(window.ITRACK_UPLOAD?.mimeFor(x.file)||'');
+function routeAttachHtml(){
+ const H=window.ITRACK_UPLOAD,list=state.routeFiles||[],fmt=b=>H?H.fmt(b):Math.round(b/1024)+' KB';
+ const total=list.reduce((sum,x)=>sum+x.file.size,0),over=total>ROUTE_LIMIT;
+ const pics=list.filter(routeIsPic).length,untyped=list.filter(x=>!x.type).length,msg=state.routeMsg||{};
+ const combine=pics>=2&&window.ITRACK_SCAN?'<button type="button" class="btn'+(over?'':' alt')+'" data-a="route-combine">'+ico('fileText')+'Make the '+pics+' pictures one PDF</button>':'';
+ const squeeze=pics?'<button type="button" class="btn alt" data-a="route-compress">Compress all pictures</button>':'';
+ const help=over?'<div class="iu-help is-over" role="alert"><p><strong>'+esc(fmt(total))+' is more than the 30 MB limit.</strong> '+
+   (pics?'Compress all pictures, put them into one PDF, or remove some files above.':'Remove some files above, or make a large PDF smaller first.')+'</p>'+
+   (combine||squeeze?'<div class="iu-help-actions">'+combine+squeeze+'</div>':'')+'</div>':
+  combine?'<div class="iu-help"><p>You have <strong>'+pics+' pictures</strong>. One PDF is easier to check, and usually smaller.</p><div class="iu-help-actions">'+combine+'</div></div>':'';
+ return '<div class="route-attach" id="route-attach">'+
+  '<div class="route-attach-pick"><label class="btn alt route-choose">'+ico('upload')+'Choose files'+
+   '<input type="file" id="route-file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" hidden></label>'+
+   (window.ITRACK_SCAN?'<button type="button" class="btn alt" data-a="route-scan">'+ico('camera')+'Scan paper with camera</button>':'')+'</div>'+
+  '<p class="route-field-note">PDF, Word, Excel, PowerPoint or pictures. Add as many as you like, 30 MB together. Pictures over 2 MB are made smaller automatically.</p>'+
+  (list.length?'<div class="iu-files">'+list.map((x,i)=>'<div class="iu-file-row"><div class="iu-file-name"><strong>'+esc(x.file.name)+'</strong>'+
+    '<small>'+esc(fmt(x.file.size))+(x.file.size<x.original.size?' · compressed from '+esc(fmt(x.original.size)):'')+'</small></div>'+
+    (H?H.copySelect('class="route-copy" data-i="'+i+'"',x.type):'')+
+    '<button type="button" class="btn tiny alt" data-a="route-file-remove" data-i="'+i+'">Remove</button></div>').join('')+'</div>'+
+   '<p class="iu-total'+(over?' is-over':'')+'">'+list.length+' file'+(list.length===1?'':'s')+' · <strong>'+esc(fmt(total))+'</strong> of 30 MB'+
+    (over?' · over the limit':untyped?' · choose a copy type for '+(untyped===1?'the remaining file':untyped+' files'):'')+'</p>'+help:'')+
+  '<p class="route-attach-msg'+(msg.bad?' is-bad':'')+'" id="route-attach-msg" role="status"'+(msg.text?'':' hidden')+'>'+esc(msg.text||'')+'</p></div>';
+}
+function refreshRouteAttach(msg){
+ if(msg!==undefined)state.routeMsg=msg;
+ const box=document.getElementById('route-attach');if(box)box.outerHTML=routeAttachHtml();
+}
+async function addRouteFiles(files,type=''){
+ const H=window.ITRACK_UPLOAD;if(!H)throw Error('Refresh the page, then try again.');
+ const usable=files.filter(f=>H.mimeFor(f)&&f.size>0),skipped=files.length-usable.length;
+ const big=usable.filter(f=>H.mimeFor(f).startsWith('image/')&&f.size>H.TWO_MB);
+ state.routePreparing=true;const added=[];let n=0;
+ try{
+  for(const original of usable){
+   let file=original;
+   if(big.includes(original)){
+    n++;refreshRouteAttach({text:'Making pictures over 2 MB smaller on your device… '+n+' of '+big.length});
+    try{file=await Promise.race([H.shrinkPicture(original,H.TWO_MB),new Promise(done=>setTimeout(()=>done(original),15000))]);}catch(_){file=original;}
+   }
+   added.push({original,file,type});
+  }
+ }finally{state.routePreparing=false;}
+ const known=new Set((state.routeFiles||[]).map(x=>x.original.name+':'+x.original.size));
+ state.routeFiles=[...(state.routeFiles||[]),...added.filter(x=>!known.has(x.original.name+':'+x.original.size))];
+ const saved=added.reduce((sum,x)=>sum+(x.original.size-x.file.size),0);
+ refreshRouteAttach(skipped?{text:'Skipped '+skipped+' unsupported or empty file(s). Choose PDF, Word, Excel, PowerPoint, JPG, PNG or WebP.',bad:true}:
+  big.length?{text:big.length+' picture'+(big.length===1?' was':'s were')+' over 2 MB and made smaller (saved '+H.fmt(saved)+'). Check that the text is still readable.'}:{text:''});
+}
 function modalHtml(){
  const m=state.modal;let title='',body='',footer='';
  if(m==='samples'){
@@ -2808,9 +2863,8 @@ function modalHtml(){
      '<p class="route-field-note">No Return documents complete automatically on confirmed physical submission.</p></div>'+
     '<div class="field route-instructions-field"><label for="doc-notes">Instructions / Remarks <span class="route-optional">(optional)</span></label>'+
      '<textarea name="notes" id="doc-notes" rows="3" placeholder="Type your instructions or other details here…"></textarea></div>'+
-    '<div class="field route-attachment-field"><label for="doc-attachments">Attachments <span class="route-optional">(optional)</span></label>'+
-     '<div class="route-attachment-picker"><input id="doc-attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp">'+
-      '<div id="doc-attachment-selection" class="route-field-note">PDF, Word, Excel, PowerPoint and images · Any number of files, 30 MB combined</div>'+'<p id="doc-attachment-alert" class="route-attachment-alert" role="alert" hidden></p>'+'<a id="doc-pdf-compression" href="https://www.ilovepdf.com/compress_pdf" target="_blank" rel="noopener noreferrer" hidden>Compress PDFs at iLovePDF '+ico('external')+'</a>'+'<p class="route-field-note">Images compress automatically on your device. Avoid sending confidential PDFs to external services unless permitted.</p></div></div>'+
+    '<div class="field route-attachment-field"><label>Attachments <span class="route-optional">(optional)</span></label>'+
+     routeAttachHtml()+'</div>'+
     '<p id="doc-save-message" class="route-save-message" role="status" aria-live="polite"></p>'+
    '</form>'+
    '<details class="route-type-suggestion"><summary>Missing a document type?</summary>'+
@@ -3793,6 +3847,13 @@ async function click(e){
    if(error)throw error;
    await load();pop('Administrator-entered reference removed.');return;
   }
+  if(a==='tpl-scan'){
+   window.ITRACK_SCAN?.open({onDone:file=>{
+    state.templateFile=file;const input=document.getElementById('tpl-file');if(input)input.value='';
+    const el=document.getElementById('tpl-file-name');if(el)el.textContent=file.name+' · '+fileSize(file.size);
+   }});
+   return;
+  }
   if(a==='templates-tab'){state.templatesTab=t.dataset.tab==='forms'?'forms':'checklists';state.templateFilterAnn='';show();return;}
   if(a==='samples-open'){
    state.sampleDoc=t.dataset.doc;state.sampleFile=null;
@@ -3862,24 +3923,27 @@ async function click(e){
    const title=clean(document.getElementById('tpl-title')?.value);
    const description=clean(document.getElementById('tpl-desc')?.value)||null;
    const announcementId=document.getElementById('tpl-ann')?.value||null;
-   const file=document.getElementById('tpl-file')?.files?.[0];
+   let file=state.templateFile||document.getElementById('tpl-file')?.files?.[0];
    if(title.length<2)throw Error('Give the template a title.');
    if(!file)throw Error('Choose the template file.');
    const ext=(/\.[^.]+$/.exec(file.name)||[''])[0].toLowerCase();
    const contentType=TEMPLATE_TYPES[ext];
    if(!contentType)throw Error('Use a Word, Excel, PowerPoint, PDF, JPG or PNG file.');
+   const H=window.ITRACK_UPLOAD;
+   if(H&&contentType.startsWith('image/')&&file.size>H.TWO_MB){t.textContent='Making the picture smaller…';file=await H.shrinkPicture(file,H.TWO_MB,'image/jpeg');}
    if(file.size<1||file.size>30*1024*1024)throw Error('The file must be smaller than 30 MB.');
+   const kept=(/\.[^.]+$/.exec(file.name)||[''])[0].toLowerCase(),upType=TEMPLATE_TYPES[kept]||contentType;
    const safe=file.name.replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^\.+/,'_').slice(-120)||'template'+ext;
    const path=crypto.randomUUID()+'/'+safe;
    state.busy=true;t.disabled=true;t.textContent='Uploading…';
    try{
-    const put=await db.storage.from('templates').upload(path,file,{contentType,upsert:false});
+    const put=await db.storage.from('templates').upload(path,file,{contentType:upType,upsert:false});
     if(put.error)throw put.error;
     const {error}=await db.from('templates').insert({title,description,announcement_id:announcementId,
-     file_path:path,file_name:file.name.slice(0,180),content_type:contentType,file_size:file.size,uploaded_by:state.profile.id});
+     file_path:path,file_name:file.name.slice(0,180),content_type:upType,file_size:file.size,uploaded_by:state.profile.id});
     if(error)throw error;
    }finally{state.busy=false;}
-   await load();pop('Template uploaded. Everyone can download it now.');return;
+   state.templateFile=null;await load();pop('Template uploaded. Everyone can download it now.');return;
   }
   if(a==='template-download'){
    const tpl=(state.templates||[]).find(x=>x.id===t.dataset.id);
@@ -4119,7 +4183,41 @@ async function click(e){
    const field=document.getElementById('suggested-doc-type');if(field)field.value='';
    pop('Document type suggestion submitted for review.');return;
   }
-  if(a==='send'){if(isOic())throw new Error('OIC-PSDS accounts cannot route documents.');await Promise.all([loadRecipients(),loadDocumentTypes()]);state.modal='send';show();return;}
+  if(a==='send'){if(isOic())throw new Error('OIC-PSDS accounts cannot route documents.');await Promise.all([loadRecipients(),loadDocumentTypes()]);state.routeFiles=[];state.routeMsg=null;state.modal='send';show();return;}
+  if(a==='route-file-remove'){state.routeFiles?.splice(Number(t.dataset.i),1);refreshRouteAttach({text:''});return;}
+  if(a==='route-scan'){
+   if(!window.ITRACK_SCAN)throw Error('The camera scan is still loading. Try again in a moment.');
+   window.ITRACK_SCAN.open({onDone:(file,info)=>{
+    state.routeFiles=[...(state.routeFiles||[]),{original:file,file,type:'scanned_copy'}];
+    refreshRouteAttach({text:'Scanned PDF added: '+(info?.pages?info.pages+' page'+(info.pages===1?'':'s')+', ':'')+window.ITRACK_UPLOAD.fmt(file.size)+(info?.smaller?', made smaller to fit 30 MB':'')+'.'});
+   }});
+   return;
+  }
+  if(a==='route-combine'){
+   const pics=(state.routeFiles||[]).filter(routeIsPic);
+   if(!pics.length||!window.ITRACK_SCAN)return;
+   window.ITRACK_SCAN.open({files:pics.map(x=>x.file),clean:false,namePrefix:'Pictures',doneLabel:'Make one PDF',
+    title:'Put '+pics.length+' pictures into one PDF',intro:'Check the order. Turn or take out pages, then make the PDF. It replaces the pictures in your list.',
+    onDone:(file,info)=>{
+     const types=[...new Set(pics.map(x=>x.type).filter(Boolean))];
+     state.routeFiles=[...(state.routeFiles||[]).filter(x=>!pics.includes(x)),{original:file,file,type:types.length===1?types[0]:''}];
+     refreshRouteAttach({text:'Done: '+(info?.pages||pics.length)+' pictures are now one PDF ('+window.ITRACK_UPLOAD.fmt(file.size)+'). Choose its copy type.'});
+    }});
+   return;
+  }
+  if(a==='route-compress'){
+   const H=window.ITRACK_UPLOAD,pics=(state.routeFiles||[]).filter(routeIsPic);if(!pics.length)return;
+   state.busy=true;let saved=0;
+   try{
+    for(let i=0;i<pics.length;i++){
+     refreshRouteAttach({text:'Compressing pictures… '+(i+1)+' of '+pics.length});
+     const smaller=await H.shrinkPicture(pics[i].original,1024*1024);
+     if(smaller.size<pics[i].file.size){saved+=pics[i].file.size-smaller.size;pics[i].file=smaller;}
+    }
+   }finally{state.busy=false;}
+   refreshRouteAttach({text:saved?'Compression complete: saved '+H.fmt(saved)+'. Check that the text is still readable.':'The pictures are already as small as they can be.'});
+   return;
+  }
   if(a==='doc-notice-read'){
    const source=t.dataset.source;
    if(!['routing','division'].includes(source))throw new Error('Unknown notification type.');
@@ -4532,14 +4630,13 @@ async function submit(e){
     if(!params.p_subject||!params.p_document_type)throw Error('Enter the document title and type.');
     if(!state.docTypes.some(x=>x.name===params.p_document_type))throw Error('Choose an approved document type.');
     if(!['school','district','division','personal'].includes(params.p_destination))throw Error('Choose a destination.');
-    const picker=form.querySelector('#doc-attachments');
-    const originals=[...(picker?.files||[])];
-    if(picker?._preparingPromise)await picker._preparingPromise;
-    const files=picker?._preparedFiles||await helper.prepare(originals);
-    const warning=helper.sizeError(files);
-    if(warning)throw Error(warning);
+    if(state.routePreparing)throw Error('Wait a moment: the pictures are still being made smaller.');
+    const items=state.routeFiles||[];
+    const files=items.map(x=>x.file),originals=items.map(x=>x.original);
+    const sum=files.reduce((total,f)=>total+f.size,0);
+    if(sum>ROUTE_LIMIT)throw Error('The attachments are '+helper.fmt(sum)+', more than 30 MB. Use Compress all pictures or Make one PDF, or remove some files.');
     if(files.some(f=>!helper.mimeFor(f)||f.size<1))throw Error('Select nonempty PDF, Word, Excel, PowerPoint or image files only.');
-    const copyTypes=files.map((f,i)=>form.querySelector('.doc-copy-type[data-index="'+i+'"]')?.value||'');
+    const copyTypes=items.map(x=>x.type||'');
     if(copyTypes.some(x=>!x))throw Error('Choose a copy type (Scanned copy, Soft copy or Proof) for every attachment.');
     let tracking=form.dataset.savedTracking||'';
     const report=form.querySelector('#doc-save-message');
@@ -4620,10 +4717,29 @@ $.addEventListener('input',e=>{
  }
 });
 $.addEventListener('change',async e=>{
+ if(e.target.id==='route-file'){
+  const files=[...(e.target.files||[])];e.target.value='';
+  if(files.length)await addRouteFiles(files).catch(err=>refreshRouteAttach({text:err?.message||String(err),bad:true}));
+  return;
+ }
+ if(e.target.matches('.route-copy')){
+  const item=state.routeFiles?.[Number(e.target.dataset.i)];if(item)item.type=e.target.value;
+  refreshRouteAttach();return;
+ }
  if(e.target.id==='sample-file'){
   const file=e.target.files?.[0];if(!file)return;
-  state.sampleFile=file;
-  const el=document.getElementById('sample-file-name');if(el)el.textContent=file.name+' · '+fileSize(file.size);
+  const el=document.getElementById('sample-file-name'),H=window.ITRACK_UPLOAD;
+  let use=file;
+  if(H&&H.mimeFor(file).startsWith('image/')&&file.size>H.TWO_MB){
+   if(el)el.textContent='Making the picture smaller…';
+   try{use=await H.shrinkPicture(file,H.TWO_MB,'image/jpeg');}catch(_){use=file;}
+  }
+  state.sampleFile=use;
+  if(el)el.textContent=use.name+' · '+fileSize(use.size)+(use.size<file.size?' (made smaller from '+fileSize(file.size)+')':'');
+  return;
+ }
+ if(e.target.id==='tpl-file'){
+  state.templateFile=null;const el=document.getElementById('tpl-file-name');if(el)el.textContent='';
   return;
  }
  if(e.target.id==='district-school'&&state.view==='district'){
@@ -4662,41 +4778,6 @@ $.addEventListener('change',async e=>{
   }
  }
  if(['document-status-filter','document-date-filter'].includes(e.target.id)){filterDocumentRegistry();return;}
- if(e.target.matches('.doc-copy-type')){
-  const picker=document.getElementById('doc-attachments'),file=picker?.files?.[Number(e.target.dataset.index)];
-  if(picker&&file){picker._copyTypes=picker._copyTypes||{};picker._copyTypes[file.name+':'+file.size]=e.target.value;}
-  return;
- }
- if(e.target.id==='doc-attachments'){
-  const picker=e.target,files=[...(picker.files||[])],message=document.getElementById('doc-attachment-selection');
-  const alert=document.getElementById('doc-attachment-alert'),link=document.getElementById('doc-pdf-compression');
-  const helper=window.ITRACK_UPLOAD;
-  const version=(picker._prepareVersion||0)+1;picker._prepareVersion=version;
-  picker._preparedFiles=null;
-  if(message)message.textContent=files.length?'Automatically compressing selected pictures…':'No attachments selected.';
-  if(alert){alert.hidden=true;alert.textContent='';}
-  if(link)link.hidden=true;
-  picker._preparingPromise=(async()=>{
-   const ready=await helper.prepare(files);
-   if(picker._prepareVersion!==version)return;
-   picker._preparedFiles=ready;
-   const bytes=ready.reduce((sum,f)=>sum+f.size,0);
-   const kept=picker._copyTypes||{};
-   if(message)message.innerHTML=ready.length?'<span class="iu-total">'+ready.length+' attachment(s) · <strong>'+esc(helper.fmt(bytes))+'</strong> of 30 MB · choose a copy type for each file</span>'+
-    '<span class="iu-files">'+ready.map((f,i)=>'<span class="iu-file-row"><span class="iu-file-name"><strong>'+esc(f.name)+'</strong><small>'+esc(helper.fmt(f.size))+(f.size<files[i].size?' · compressed':'')+'</small></span>'+
-     helper.copySelect('class="doc-copy-type" data-index="'+i+'"',kept[files[i].name+':'+files[i].size]||'')+'</span>').join('')+'</span>':'No attachments selected.';
-   const warning=helper.sizeError(ready);
-   if(alert){alert.hidden=!warning;alert.textContent=warning;}
-   if(link)link.hidden=!(warning&&ready.some(f=>helper.mimeFor(f)==='application/pdf'));
-  })().catch(error=>{
-   if(picker._prepareVersion!==version)return;
-   if(message)message.textContent='Could not prepare selected files.';
-   if(alert){alert.hidden=false;alert.textContent=error.message||String(error);}
-   throw error;
-  });
-  picker._preparingPromise.catch(()=>{});
-  return;
- }
  if(e.target.id==='division-current'){state.divisionSelected=e.target.value;state.transmittalEditing=false;show();return;}
  if(e.target.id==='registration-type'){
   const oic=e.target.value==='oic_psds';
