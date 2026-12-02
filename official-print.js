@@ -207,7 +207,7 @@ function editLetters({build,base={},canSave=true,onSave,onPrint,title}={}){
   '<div class="le-actions"><span class="le-status" aria-live="polite">'+(canSave?'':'Changes are for this printout only')+'</span>'+
   '<button type="button" class="btn alt" data-le="reset">Start over</button>'+
   (canSave?'<button type="button" class="btn alt" data-le="save">Save</button>':'')+
-  '<button type="button" class="btn alt" data-le="pptx" title="Download A4 PowerPoint pages; edit letter text here before downloading.">'+icon('download')+'Download PPTX</button>'+ 
+  '<button type="button" class="btn alt" data-le="pptx" title="Download editable A4 PowerPoint pages.">'+icon('download')+'Download PPTX</button>'+ 
   '<button type="button" class="btn" data-le="print">'+icon('file')+'Print</button>'+
   '<button type="button" class="le-close" data-le="close" aria-label="Close the editor">'+icon('x')+'</button></div></header>'+
   '<iframe class="le-frame" title="Letters to print"></iframe>';
@@ -263,7 +263,7 @@ function editLetters({build,base={},canSave=true,onSave,onPrint,title}={}){
     const kinds=new Set([...doc.querySelectorAll('.artwork-letterhead')].map(el=>el.classList.contains('endorsement')?'Endorsement':'Transmittal'));
     const number=(title||'').split('·').slice(1).join('·').trim();
     await window.ITRACK_LETTER_PPTX.download(html,['SRII-iTRACK',number,[...kinds].join('-and-')].filter(Boolean).join('-'),status);
-    status('PowerPoint download ready. Text can be edited here before exporting again.');
+    status('Editable PowerPoint download ready.');
    }catch(err){status('Could not download PPTX: '+(err?.message||err));}
    finally{busy=false;b.disabled=false;}
    return;
