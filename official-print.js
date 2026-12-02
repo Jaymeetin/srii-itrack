@@ -207,6 +207,7 @@ function editLetters({build,base={},canSave=true,onSave,onPrint,title}={}){
   '<div class="le-actions"><span class="le-status" aria-live="polite">'+(canSave?'':'Changes are for this printout only')+'</span>'+
   '<button type="button" class="btn alt" data-le="reset">Start over</button>'+
   (canSave?'<button type="button" class="btn alt" data-le="save">Save</button>':'')+
+  '<button type="button" class="btn alt" data-le="pptx" title="Download A4 PowerPoint pages; edit letter text here before downloading.">'+icon('download')+'Download PPTX</button>'+ 
   '<button type="button" class="btn" data-le="print">'+icon('file')+'Print</button>'+
   '<button type="button" class="le-close" data-le="close" aria-label="Close the editor">'+icon('x')+'</button></div></header>'+
   '<iframe class="le-frame" title="Letters to print"></iframe>';
@@ -252,6 +253,20 @@ function editLetters({build,base={},canSave=true,onSave,onPrint,title}={}){
    busy=true;status('Saving…');
    try{await save(current());}catch(err){status('Could not save: '+(err?.message||err));}
    busy=false;return;
+  }
+  if(what==='pptx'){
+   if(!frame.contentDocument?.querySelector('.sheet')){status('Wait for the letter preview to load.');return;}
+   if(!window.ITRACK_LETTER_PPTX){status('PowerPoint export is not loaded. Refresh SRII i-TRACK.');return;}
+   busy=true;b.disabled=true;
+   try{
+    const html=build(current(),false),doc=parseHtml(html);
+    const kinds=new Set([...doc.querySelectorAll('.artwork-letterhead')].map(el=>el.classList.contains('endorsement')?'Endorsement':'Transmittal'));
+    const number=(title||'').split('·').slice(1).join('·').trim();
+    await window.ITRACK_LETTER_PPTX.download(html,['SRII-iTRACK',number,[...kinds].join('-and-')].filter(Boolean).join('-'),status);
+    status('PowerPoint download ready. Text can be edited here before exporting again.');
+   }catch(err){status('Could not download PPTX: '+(err?.message||err));}
+   finally{busy=false;b.disabled=false;}
+   return;
   }
   if(what==='print'){
    const w=window.open('','_blank');          // opened now, so the browser allows it
