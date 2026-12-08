@@ -1527,7 +1527,7 @@ function dashboardPage(){
   // Unfinished work first, then the nearest deadline.
   .sort((x,y)=>(x.homeStatus==='Submitted')-(y.homeStatus==='Submitted')||
    new Date(x.deadline_at||8.64e15)-new Date(y.deadline_at||8.64e15));
- const deadlineRows=openList.slice(0,5).map(a=>{
+ const rowFor=a=>{
   const done=a.homeStatus==='Submitted'||a.homeStatus==='Late';
   const overdue=!done&&a.deadline_at&&new Date(a.deadline_at).getTime()<nowMs;
   const soon=!done&&!overdue&&a.deadline_at&&manilaDay(a.deadline_at)-manilaDay(nowMs)<=3;
@@ -1537,7 +1537,8 @@ function dashboardPage(){
    (done?'':'<span class="home-due'+(overdue?' is-overdue':soon?' is-soon':'')+'">'+esc(dueText(a.deadline_at))+'</span>')+
    (admin||oversight?'':pTag(a.homeStatus))+
    '<span class="home-row-arrow" aria-hidden="true">'+ico('chevronRight')+'</span></button>';
- }).join('');
+ };
+ const deadlineRows=openList.slice(0,5).map(rowFor).join('');
  const pageIcon=window.ITRACK_NAV_ICONS||{};
  const TODO_LIMIT=5;
  const todo=(state.actionItems||[]).slice(0,TODO_LIMIT).map((item,i)=>
@@ -1606,14 +1607,47 @@ function dashboardPage(){
   (admin?'<span class="home-maint">'+ico('wrench')+'Maintenance: '+(state.maintenance.enabled?'<strong>ON</strong>':'off')+
    ' <button type="button" class="link-button" data-a="maintenance-toggle">'+(state.maintenance.enabled?'Turn off':'Turn on')+'</button></span>':'')+
   '</nav>';
+ // ---- Phone: a short "Today" screen with the four things people do most.
+ // The full Home (counters, charts, notifications) stays for computers.
+ const tile=(action,icon,title,hint,extra='')=>'<button type="button" class="pt-tile" data-a="'+action+'"'+extra+'>'+
+  '<span class="pt-tile-icon" aria-hidden="true">'+ico(icon)+'</span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></button>';
+ const tiles=oversight?
+  tile('nav','barChart','District reports','How schools are doing',' data-page="reports"')+tile('nav','chart','Submission status','Per announcement',' data-page="monitoring"')+
+  tile('nav','megaphone','Announcements','What schools must send',' data-page="announcements"')+tile('nav','folder','Checklists','Claims and forms',' data-page="templates"'):
+  admin?
+  tile('home-new-announcement','plus','New announcement','Ask schools to submit')+tile('nav','clipboardCheck','Check submissions','What schools sent',' data-page="verification"')+
+  tile('quick-scan','camera','Scan papers','Photos become one PDF')+tile('find-document','search','Find a document','Where is it now?'):
+  tile('choice-announcement','megaphone','Submit a requirement','What the District asked for')+tile('send','send','Route a document','Letters, requests, forms')+
+  tile('quick-scan','camera','Scan papers','Photos become one PDF')+tile('find-document','search','Find a document','Where is it now?');
+ const phoneTodo=(state.actionItems||[]).slice(0,3).map((item,i)=>
+  '<button type="button" class="home-row home-task" data-a="action-go" data-index="'+i+'">'+
+  '<span class="home-task-icon" aria-hidden="true">'+ico(pageIcon[item.page]||'listChecks')+'</span>'+
+  '<span class="home-row-main"><strong>'+esc(item.title)+'</strong><small>'+esc(item.detail)+'</small></span>'+
+  ((item.count||1)>1?'<span class="home-count">'+esc(item.count)+'</span>':'')+
+  '<span class="home-row-arrow" aria-hidden="true">'+ico('chevronRight')+'</span></button>').join('');
+ const phoneDue=openList.filter(a=>admin||oversight||!['Submitted','Late'].includes(a.homeStatus)).slice(0,3).map(rowFor).join('');
+ const firstName=String(name).replace(/^(dr|mr|mrs|ms)\.?\s+/i,'').split(/\s+/)[0]||name;
+ const phoneSummary=!admin&&!oversight&&mine.length?'<button type="button" class="pt-summary" data-a="nav" data-page="announcements">'+
+  '<span><strong>'+(submitted+late)+' of '+mine.length+'</strong> requirements sent'+(late?' · '+late+' late':'')+(pending?' · '+pending+' to go':'')+'</span>'+ico('chevronRight')+'</button>':'';
+ const phone='<div class="phone-today phone-only">'+
+  '<div class="pt-hello"><strong>Hi, '+esc(firstName)+'</strong><span>'+esc(oversight?'OIC-PSDS · read only':admin?'District Administrator':school)+'</span></div>'+
+  '<div class="pt-tiles">'+tiles+'</div>'+thanks+
+  '<section class="pt-section"><div class="pt-head"><h2>Needs you now'+(todoTotal?' <span class="home-badge">'+todoTotal+'</span>':'')+'</h2>'+
+   ((state.actionItems||[]).length>3?'<button type="button" class="link-button" data-a="action-open">See all</button>':'')+'</div>'+
+   (phoneTodo?'<div class="home-list">'+phoneTodo+'</div>':'<p class="pt-clear">'+ico('checkCircle')+'<span>All caught up. Nothing needs you right now.</span></p>')+'</section>'+
+  '<section class="pt-section"><div class="pt-head"><h2>'+(admin||oversight?'Open announcements':'Due soon')+'</h2>'+
+   '<button type="button" class="link-button" data-a="nav" data-page="announcements">See all</button></div>'+
+   (phoneDue?'<div class="home-list">'+phoneDue+'</div>':'<p class="pt-clear">'+ico('checkCircle')+'<span>'+(admin||oversight?'No open announcements.':'Nothing due right now. Thank you!')+'</span></p>')+'</section>'+
+  phoneSummary+'</div>';
  return (admin&&state.maintenance.enabled?'<div class="notice warn home-maint-on"><strong>Maintenance mode is ON.</strong> Regular users cannot use the app until you turn it off. '+
    '<button type="button" class="btn tiny" data-a="maintenance-toggle">Turn off maintenance</button></div>':'')+
+  phone+'<div class="desk-only">'+
   '<section class="home-hello"><div><div class="eyebrow">'+esc(todayText)+'</div><h1>Welcome back, '+esc(name)+'</h1>'+
   '<p class="v2-role">'+esc(oversight?"OIC-PSDS · District Oversight (Read Only)":admin?"District Administrator":school)+'</p></div>'+primary+'</section>'+
   '<div class="v2-metrics">'+metricHtml+'</div>'+
   '<div class="home-grid"><div class="home-main">'+thanks+todoPanel+deadlinePanel+'</div>'+
   '<div class="home-side">'+chartPanel+(!oversight?documentNotificationPanel():'')+'</div></div>'+
-  footer;
+  footer+'</div>';
 }
 function uploadFileButtons(f){
  if(f?.storage_status==='archived')return '<span class="small muted">Archived</span>';
@@ -2765,7 +2799,23 @@ async function addRouteFiles(files,type=''){
 }
 function modalHtml(){
  const m=state.modal;let title='',body='',footer='';
- if(m==='samples'){
+ if(m==='scan-choice'){
+  title='What are these papers for?';
+  const sent=new Set((state.schoolSubmissions||[]).map(x=>x.assignment_id));
+  const school=!yesAdmin()&&!isOic();
+  const due=school?(state.schoolAssignments||[]).map(x=>({x,ann:state.announcements.find(a=>a.id===x.announcement_id)}))
+   .filter(({x,ann})=>ann&&ann.status==='open'&&!sent.has(x.id))
+   .sort((p,q)=>new Date(p.ann.deadline_at||8.64e15)-new Date(q.ann.deadline_at||8.64e15)):[];
+  const choice=(attrs,icon,head,sub)=>'<button type="button" class="scan-choice" data-a="quick-scan-go" '+attrs+'><span class="scan-choice-icon" aria-hidden="true">'+ico(icon)+'</span>'+
+   '<span><strong>'+esc(head)+'</strong><small>'+esc(sub)+'</small></span>'+ico('chevronRight')+'</button>';
+  body='<p class="sub">Choose first, then take the photos. The app makes one PDF and puts it where it belongs.</p>'+
+   (due.length?'<h3 class="scan-choice-head">A requirement from the District</h3><div class="scan-choice-list">'+
+    due.map(({x,ann})=>choice('data-for="announcement" data-id="'+esc(x.id)+'"','megaphone',ann.title,(ann.announcement_code?ann.announcement_code+' · ':'')+'due '+short(ann.deadline_at))).join('')+'</div>':'')+
+   '<h3 class="scan-choice-head">Something else</h3><div class="scan-choice-list">'+
+   choice('data-for="document"','send','My own document','A letter, request or form to route')+
+   (school?choice('data-for="announcement"','megaphone','Another requirement','Choose it on the next screen'):'')+'</div>';
+  footer='<button type="button" class="btn alt" data-a="close">Cancel</button>';
+ }else if(m==='samples'){
   const doc=window.ITRACK_REQUIREMENTS?.docs?.[state.sampleDoc];
   title=(doc?.label||'Document')+' samples';
   body=samplesModalBody();
@@ -4039,6 +4089,38 @@ async function click(e){
    return;
   }
   if(a==='submit-choice'){state.modal='submit-choice';show();return;}
+  if(a==='quick-scan'){
+   if(isOic())throw Error('OIC-PSDS accounts can view but not submit or route documents.');
+   state.modal='scan-choice';show();return;
+  }
+  if(a==='quick-scan-go'){
+   const target=t.dataset.for,id=t.dataset.id||'';
+   state.modal=null;show();
+   if(!window.ITRACK_SCAN)throw Error('The camera is still loading. Try again in a moment.');
+   window.ITRACK_SCAN.open({onDone:async(file,info)=>{
+    const item={original:file,file,type:'scanned_copy'};
+    const note=(info?.pages?info.pages+' page'+(info.pages===1?'':'s')+', ':'')+(window.ITRACK_UPLOAD?.fmt(file.size)||'');
+    try{
+     if(target==='document'){
+      await Promise.all([loadRecipients(),loadDocumentTypes()]);
+      state.routeFiles=[item];state.routeMsg={text:'Scanned PDF added ('+note+'). Fill in the details, then Save / Route.'};
+      state.modal='send';show();
+     }else{
+      window.ITRACK_PENDING_FILES={kind:'announcement',items:[item]};
+      if(id)window.ITRACK_UPLOAD_TARGET=id;
+      rememberView('announcements');state.connectedFilter='';await load();
+      if(id)setTimeout(()=>window.dispatchEvent(new CustomEvent('itrack:upload-target',{detail:{id}})),60);
+      else setTimeout(()=>document.querySelector('.itrack-upload')?.scrollIntoView({behavior:'smooth',block:'start'}),60);
+     }
+    }catch(e2){err(e2);}
+   }});
+   return;
+  }
+  if(a==='find-document'){
+   rememberView('documents');state.connectedFilter='';await load();
+   setTimeout(()=>{const box=document.getElementById('document-search');if(box){box.scrollIntoView({block:'center'});box.focus();}},80);
+   return;
+  }
   if(a==='choice-announcement'){
    state.modal=null;rememberView('announcements');state.connectedFilter='';await load();
    setTimeout(()=>document.querySelector('.ann-todo')?.scrollIntoView({behavior:'smooth',block:'start'}),60);return;

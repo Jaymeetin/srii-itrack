@@ -57,29 +57,35 @@ function makeShell(app){
       '<span class="mobile-wordmark"><small>SAN REMIGIO II DISTRICT</small><strong>SRII <em>i-TRACK</em></strong></span>'+
     '</div>'+
     '<div class="mobile-header-right"><span class="mobile-workspace-label">DISTRICT</span>'+
-      '<button type="button" class="mobile-action-bell" data-a="action-open" aria-label="Open items needing action">Actions'+(actionCount?' <strong>'+actionCount+'</strong>':'')+'</button>'+
       '<button class="mobile-avatar" type="button" data-mobile="more" aria-label="Open account menu" aria-expanded="false">'+safe(user.initials)+'</button>'+
     '</div>'+
    '</div>');
  }
  if(!app.querySelector(".mobile-bottom-nav")){
+  // Home · To do · Scan (big, in the middle) · Documents · Menu. App actions use
+  // data-a, so the app's own click handler runs them; pages use data-mobile.
   const nav=document.createElement("nav");
   nav.className="mobile-bottom-nav";
   nav.setAttribute("aria-label","Primary mobile navigation");
   const active=app.querySelector(".sidebar nav button.active")?.getAttribute("data-page")||"dashboard";
-  const hasDocuments=!!app.querySelector('.sidebar nav button[data-page="documents"]');
-  const visibleTabs=hasDocuments?tabs:
-   [...tabs.filter(t=>t.page!=="documents"),{page:"reports",label:"Reports",icon:"reports"}];
-  nav.style.gridTemplateColumns="repeat("+(visibleTabs.length+1)+",minmax(0,1fr))";
-  nav.innerHTML=visibleTabs.map(t=>
-    '<button type="button" class="mobile-tab" data-mobile="navigate" data-page="'+t.page+'"'+
-      (active===t.page?' aria-current="page"':'')+'>'+
-    icon(t.icon)+'<span>'+t.label+'</span></button>').join("")+
-    '<button type="button" class="mobile-tab" data-mobile="more" aria-label="More options" aria-expanded="false">'+icon("more")+'<span>More</span></button>';
+  const has=page=>!!app.querySelector('.sidebar nav button[data-page="'+page+'"]');
+  const page=(target,label,name)=>'<button type="button" class="mobile-tab" data-mobile="navigate" data-page="'+target+'"'+
+   (active===target?' aria-current="page"':'')+'>'+icon(name)+'<span>'+label+'</span></button>';
+  const todo='<button type="button" class="mobile-tab" data-a="action-open" aria-label="To do'+(actionCount?', '+actionCount+' items':'')+'">'+
+   (window.ITRACK_ICON?.('listChecks')||icon('status'))+'<span>To do</span>'+(actionCount?'<b class="mobile-tab-badge">'+actionCount+'</b>':'')+'</button>';
+  const canScan=has("documents");   // school and District accounts; the OIC-PSDS is read only
+  const scan=canScan?'<button type="button" class="mobile-tab mobile-scan" data-a="quick-scan" aria-label="Scan papers with the camera">'+
+   '<span class="mobile-scan-circle">'+(window.ITRACK_ICON?.('camera')||'')+'</span><span>Scan</span></button>':'';
+  const fourth=has("documents")?page("documents","Documents","docs"):page("reports","Reports","reports");
+  const items=[page("dashboard","Home","home"),todo,scan,fourth,
+   '<button type="button" class="mobile-tab" data-mobile="more" aria-label="Menu" aria-expanded="false">'+icon("more")+'<span>Menu</span></button>'].filter(Boolean);
+  nav.style.gridTemplateColumns="repeat("+items.length+",minmax(0,1fr))";
+  nav.innerHTML=items.join("");
   app.appendChild(nav);
  }
  const content=app.querySelector(".content");
  if(content){
+  content.dataset.view=app.querySelector(".sidebar nav button.active")?.getAttribute("data-page")||"dashboard";
   const h=content.querySelector("h1");
   content.classList.toggle("mobile-monitoring",h?.textContent?.trim()==="Submission Monitoring");
   content.querySelectorAll("table.data").forEach(table=>{
@@ -113,23 +119,36 @@ function openMore(){
  // Same groups as the desktop menu. Bottom tabs already cover Home, Notices,
  // Status and Documents, so they are not repeated here.
  const section=(label,items)=>{const html=items.join("");return html?'<span class="mobile-sheet-label">'+label+'</span>'+html:"";};
+ const plain=(page,title,sub,name)=>available(page)?
+  '<button type="button" class="mobile-menu-button" data-mobile="navigate" data-page="'+page+'">'+
+  '<span class="mobile-menu-label">'+icon(name||navIcons[page]||'file')+'<span>'+title+(sub?'<span class="mobile-menu-sub">'+sub+'</span>':'')+'</span></span>'+
+  '<small aria-hidden="true">'+icon('chevron')+'</small></button>':"";
  const groups=
-  section("DAILY",[
-   '<button type="button" class="mobile-menu-button" data-mobile="navigate" data-page="notifications">'+row('bell','Notifications')+'</button>',
-   link('templates','Checklists & Templates'),
-   link('verification','Submission Verification')
+  section("REQUIREMENTS",[
+   plain('announcements','Requirements from the District','What schools must send, and deadlines'),
+   plain('monitoring',admin?'Submission status':'My school\'s status','Who has sent what'),
+   plain('templates','Checklists & Templates','What to submit for claims, blank forms'),
+   plain('verification','Check submissions','Verify what schools sent')
   ])+
-  section("DOCUMENTS",[link('division','Division Transmittals'),link('district','District Transmittals'),link('retrieval','Division Retrieval')])+
+  section("PAPERS",[
+   plain('district','Send papers to the District','Prepare the slip, then hand them over'),
+   plain('division','Send papers to the Division','Endorsement and transmittal'),
+   plain('retrieval','Pick up papers from the Division','And hand them to their owners')
+  ])+
+  section("UPDATES",[
+   '<button type="button" class="mobile-menu-button" data-mobile="navigate" data-page="notifications">'+row('bell','Notifications')+'</button>',
+   plain('system-updates','What\'s new in i-TRACK','')
+  ])+
   section("DISTRICT",[link('reports','District Reports'),link('school-files','School Attachments'),link('approvals','Account Approvals'),link('feedback-admin','Reports & Suggestions')])+
   section("ACCOUNT",[link('settings','Personal Settings'),link('feedback','Report a Problem / Suggestion')])+
-  section("MORE TOOLS",[link('document-types','Document Types'),link('document-control','Document Control / Trash'),link('system-recovery','Record Recovery'),link('archive','Archive'),link('system-updates','System Updates')]);
+  section("MORE TOOLS",[link('document-types','Document Types'),link('document-control','Document Control / Trash'),link('system-recovery','Record Recovery'),link('archive','Archive')]);
  const sheet=document.createElement("div");
  sheet.className="mobile-more-overlay";
  sheet.setAttribute("role","presentation");
  sheet.innerHTML=
  '<div class="mobile-more-sheet" role="dialog" aria-modal="true" aria-label="Account and app options">'+
   '<div class="mobile-sheet-handle" aria-hidden="true"></div>'+
-  '<div class="mobile-more-top"><strong>More options</strong><button type="button" class="mobile-close" data-mobile="close" aria-label="Close menu">'+(icon('x')||'×')+'</button></div>'+
+  '<div class="mobile-more-top"><strong>Menu</strong><button type="button" class="mobile-close" data-mobile="close" aria-label="Close menu">'+(icon('x')||'×')+'</button></div>'+
   '<div class="mobile-identity"><span class="mobile-avatar" aria-hidden="true">'+safe(user.initials)+'</span><div><strong>'+safe(user.name)+'</strong><small>'+safe(user.detail)+'</small></div></div>'+
   groups+
   '<span class="mobile-sheet-label">PREFERENCES</span>'+

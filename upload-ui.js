@@ -334,6 +334,12 @@ async function initialize(node,kind){
     if(kind!=="announcement"&&saved.targetId&&options.some(x=>x.id===saved.targetId))select.value=saved.targetId;
     node._iuFiles=Array.isArray(saved.files)?saved.files:[];
   }else node._iuFiles=[];
+  // A PDF scanned from the phone Home ("Scan papers") waits here for this panel.
+  const pending=window.ITRACK_PENDING_FILES;
+  if(pending&&pending.kind===kind&&!node._iuDelegated&&pending.items?.length){
+   node._iuFiles=[...node._iuFiles,...pending.items];window.ITRACK_PENDING_FILES=null;
+   notify(node,"Scanned PDF added: "+pending.items.map(x=>x.file.name).join(", ")+". Check the requirement above, tick the box, then upload.","success");
+  }
   // Camera scan: the photos become one PDF, added like any chosen file, marked "Scanned copy".
   node.querySelector(".iu-scan")?.addEventListener("click",()=>{
    if(!window.ITRACK_SCAN){notify(node,"The camera scan is still loading. Try again in a moment.","error");return;}
@@ -585,6 +591,17 @@ window.addEventListener("itrack:upload-target",event=>{
   select.value=id;select.dispatchEvent(new Event("change"));window.ITRACK_UPLOAD_TARGET=null;
  }else window.ITRACK_UPLOAD_TARGET=id;   // picked up when the panel finishes loading
  (node||root.querySelector(".itrack-upload"))?.scrollIntoView({behavior:"smooth",block:"start"});
+});
+// Files handed over from elsewhere (phone "Scan papers"): add them to the open panel,
+// or keep them until the panel has loaded.
+window.addEventListener("itrack:add-files",event=>{
+ const {kind="announcement",items=[]}=event.detail||{};if(!items.length)return;
+ const node=[...root.querySelectorAll(".itrack-upload")].find(n=>n._iuKind===kind&&!n._iuDelegated&&n._iuOptions);
+ if(!node){window.ITRACK_PENDING_FILES={kind,items};return;}
+ node._iuFiles=[...(node._iuFiles||[]),...items];
+ if(kind==="announcement"){node._iuConfirmed=false;const check=node.querySelector(".iu-confirm-input");if(check)check.checked=false;}
+ updateFile(node);
+ notify(node,"Scanned PDF added: "+items.map(x=>x.file.name).join(", ")+". Check the requirement above, tick the box, then upload.","success");
 });
 const observer=new MutationObserver(markPanel);
 observer.observe(root,{childList:true});
