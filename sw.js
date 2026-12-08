@@ -2,7 +2,7 @@
 const CACHE_NAME="srii-itrack-friendly-v103";
 const CORE_ASSETS=[
  "./","./index.html","./styles.css","./mobile.css","./theme.css","./icons.js","./charts.js","./assets/fonts/inter-latin-wght-normal.woff2",
- "./app.js","./upload-enhancements.js","./upload-enhancements.css","./compact-rows.js","./compact-rows.css","./version-history.js","./compact-notices.css","./retrieval-ui.js","./district-ui.js","./district-print.js","./document-types-ui.js","./district.css","./official-print.js?v=friendly-v103","./qr.js","./mobile-shell.js","./upload-ui.css","./scan.js","./proof.js","./requirements.js","./upload-ui.js","./download-ui.js","./config.js",
+ "./app.js","./upload-enhancements.js","./upload-enhancements.css","./compact-rows.js","./compact-rows.css","./version-history.js","./compact-notices.css","./retrieval-ui.js","./district-ui.js","./district-print.js","./document-types-ui.js","./district.css","./letter-pptx.js?v=3","./official-print.js?v=friendly-v103","./qr.js","./mobile-shell.js","./upload-ui.css","./scan.js","./proof.js","./requirements.js","./upload-ui.js","./download-ui.js","./config.js",
  "./assets/division-sample-endorsement-header.webp","./assets/division-sample-endorsement-footer.webp",
  "./assets/division-sample-transmittal-header.webp","./assets/division-sample-transmittal-footer.webp",
  "./manifest.webmanifest","./SRII_iTRACK_3sec_Portrait_Opening_Preview.mp4","./assets/srii-itrack-official-logo.png","./assets/srii-itrack-logo-optimized.webp",
