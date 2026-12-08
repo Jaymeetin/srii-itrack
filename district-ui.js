@@ -6,7 +6,7 @@
 (()=>{
 'use strict';
 const icon=(name)=>typeof window.ITRACK_ICON==='function'?window.ITRACK_ICON(name):'';
-window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox}){
+window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,receiptButton}){
  const data=state.districtData||{},schools=(state.schools||[]).filter(x=>x.is_active);
  const mine=state.profile?.id;
  const admin=['main_admin','backup_admin'].includes(state.profile?.role);
@@ -54,7 +54,7 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox}){
 
  /* documents waiting for the signed-in owner come first: they need one tap */
  const claimPanel=claims.length?'<section class="panel rt-panel guide-claims"><h3>Back from District: for you to receive</h3>'+
-  '<p class="note">Press <strong>Received</strong> only when the paper document is in your hands.</p>'+
+  '<p class="note">Press <strong>Received</strong> only when the paper document is in your hands. If the person giving it back takes a photo of your stamped or signed copy, it is marked received for you.</p>'+
   '<div class="rt-rows">'+claims.map(i=>'<div class="rt-row"><div class="rt-item-main"><strong>'+esc(i.document_label)+'</strong><small>'+
    esc(i.tracking_number)+' · '+esc(i.transmittal_number)+'</small></div>'+
    '<div class="rt-row-actions"><button class="btn" data-a="district-claim" data-id="'+esc(i.id)+'">'+icon('check')+'Received</button></div></div>').join('')+'</div></section>':'';
@@ -125,17 +125,22 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox}){
     '<details class="rt-more rt-more-block"><summary>Already printed?</summary><div class="toolbar"><button class="btn alt" data-a="district-step" data-step="3">Go to hand over'+icon('chevronRight')+'</button></div></details>';
   }else{
    const handed=current.filter(i=>i.item_status!=='in_transmittal');
-   const comingBack=pending.length&&canManage?'<h4 class="pick-group">Coming back from District</h4>'+
-    '<p class="note">When a For Return document is physically back from the District Office, press <strong>Back from District</strong>. Its owner then confirms receipt.</p>'+
-    '<div class="rt-rows">'+pending.map(i=>docRow(i,'<button class="btn tiny" data-a="district-ready" data-id="'+esc(i.id)+'">Back from District</button>')).join('')+'</div>':'';
-   const others=handed.filter(i=>!(pending.includes(i)&&canManage));
+   const photo=i=>typeof receiptButton==='function'?receiptButton('district',i.id,i.tracking_number,i.owner_name,'tiny'+(i.item_status==='ready_for_owner'?'':' alt')):'';
+   const ready=canManage?handed.filter(i=>i.item_status==='ready_for_owner'):[];
+   const comingBack=(pending.length||ready.length)&&canManage?'<h4 class="pick-group">Coming back from District</h4>'+
+    '<p class="note">Give the document to its owner. Ask them to stamp or sign your receiving copy, then press <strong>Photo of stamped copy</strong>. '+
+    'That counts as received, so the owner does not need to press anything. (Or press <strong>Back from District</strong> and let the owner press Received.)</p>'+
+    '<div class="rt-rows">'+pending.map(i=>docRow(i,'<button class="btn tiny" data-a="district-ready" data-id="'+esc(i.id)+'">Back from District</button>'+photo(i))).join('')+
+    ready.map(i=>docRow(i,photo(i))).join('')+'</div>':'';
+   const others=handed.filter(i=>!((pending.includes(i)||ready.includes(i))&&canManage));
+   const gaveBack=typeof receiptBox==='function'?receiptBox('district','district:'+chosen.id,current.filter(i=>i.item_status==='received_by_owner').map(i=>i.id)):'';
    if(!draft.length){
     body=(current.length?'<div class="guide-success">'+icon('checkCircle')+'<div><strong>All '+plural(current.length,'document')+' were handed to the District Office.</strong>'+
      '<span>No Return documents are complete. For Return documents come back to their owners.</span></div></div>':'<p class="empty">No active documents in this transmittal.</p>')+
-     (current.length?proof():'')+comingBack+(others.length?'<div class="rt-rows">'+others.map(i=>docRow(i,'')).join('')+'</div>':'');
+     (current.length?proof():'')+comingBack+(others.length?'<div class="rt-rows">'+others.map(i=>docRow(i,'')).join('')+'</div>':'')+gaveBack;
    }else if(chosen.prepared_by!==mine){
     body='<div class="notice guide-notice"><span>Only <strong>'+esc(chosen.signer_name||'the preparer')+'</strong>, who prepared this transmittal, records the handover.</span></div>'+
-     '<div class="rt-rows">'+current.map(i=>docRow(i,'')).join('')+'</div>'+proof()+comingBack;
+     '<div class="rt-rows">'+current.map(i=>docRow(i,'')).join('')+'</div>'+proof()+comingBack+gaveBack;
    }else{
     const on=draft.filter(d=>state.districtSubmitPicked.has(d.id)).length;
     body='<p class="guide-lead">After you hand the documents to the District Office, record it here. '+
@@ -145,7 +150,7 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox}){
       draft.map(d=>pickCard(d,'district-submit-pick',state.districtSubmitPicked)).join('')+'</div>'+
      foot('<label class="guide-date">Date handed over<input id="district-actual-date" type="date" value="'+today+'" max="'+today+'"></label>',
       '<button class="btn" data-a="district-submit" id="district-submit-btn"'+(!on?' disabled':'')+'>'+icon('check')+'Record handover <span class="pick-n">('+on+')</span></button>')+
-     proof()+comingBack+(others.length?'<h4 class="pick-group">Already handed over</h4><div class="rt-rows">'+others.map(i=>docRow(i,'')).join('')+'</div>':'');
+     proof()+comingBack+(others.length?'<h4 class="pick-group">Already handed over</h4><div class="rt-rows">'+others.map(i=>docRow(i,'')).join('')+'</div>':'')+gaveBack;
    }
   }
  }

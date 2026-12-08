@@ -49,7 +49,7 @@ function stamp(canvas,img,info){
  const receiver=String(info.receiver||'').trim()||'(type the name of the receiver)';
  const position=String(info.position||'').trim();
  const lines=[
-  {weight:700,size,color:'#ffd66b',text:'PROOF OF HANDOVER'+(info.number?' · '+info.number:'')},
+  {weight:700,size,color:'#ffd66b',text:(info.label||'PROOF OF HANDOVER')+(info.number?' · '+info.number:'')},
   {weight:600,size:Math.round(size*.92),color:'#ffffff',text:'Received by: '+receiver+(position?' · '+position:'')},
   {weight:500,size:Math.round(size*.82),color:'#e7ecf7',text:stampTime(info.when||Date.now())+' · Photo by '+(info.taker||'i-TRACK user')+' · SRII i-TRACK'}
  ];
@@ -67,34 +67,53 @@ const toJpeg=(canvas,quality)=>new Promise((resolve,reject)=>
  canvas.toBlob(b=>b?resolve(b):reject(Error('Could not prepare the photo.')),'image/jpeg',quality));
 
 /* ---------- taking the photo ---------- */
-function open({number,taker,save,onSaved}={}){
+/* mode 'receipt': a photo of the receiving copy after the receiver stamped or
+   signed it. No consent tick (it is a photo of paper); saving it counts as
+   received. receiver/position fill the name boxes. */
+function open({number,taker,save,onSaved,mode,receiver,position,intro,saveLabel}={}){
  if(document.querySelector('.proof-backdrop'))return;
+ const receipt=mode==='receipt';
+ const T=receipt?{
+  title:'Photo of the stamped copy',label:'PROOF OF RECEIPT',
+  intro:intro||'Hand the document over. Ask the receiver to stamp or sign your receiving copy, then take one photo of that copy. Saving it counts as received.',
+  empty:'Your photo will appear here, with the date and time printed on it.',
+  name:'Name of the person who stamped or signed it',where:'e.g. Teacher III, Records Section',
+  privacy:'Only the people on this document and District administrators can see the photo.',
+  save:saveLabel||'Save and mark received'
+ }:{
+  title:'Proof of handover',label:'PROOF OF HANDOVER',
+  intro:'Take one photo of the person who received the documents, holding them. Ask them first.',
+  empty:'Your photo will appear here, with the date, time and names printed on it.',
+  name:'Name of the person who received them',where:'e.g. Records Section, Division Office',
+  privacy:'Only the people on this transmittal and District administrators can see the photo.',
+  save:saveLabel||'Save proof photo'
+ };
  let img=null,taken=0,busy=false,timer=0;
  const back=document.createElement('div');back.className='scan-backdrop proof-backdrop';
  back.innerHTML='<div class="scan-dialog proof-dialog" role="dialog" aria-modal="true" aria-labelledby="proof-title">'+
-  '<header class="scan-head"><div><h3 id="proof-title">Proof of handover'+(number?' · '+esc(number):'')+'</h3>'+
-  '<p>Take one photo of the person who received the documents, holding them. Ask them first.</p></div>'+
+  '<header class="scan-head"><div><h3 id="proof-title">'+esc(T.title)+(number?' · '+esc(number):'')+'</h3>'+
+  '<p>'+esc(T.intro)+'</p></div>'+
   '<button type="button" class="scan-close" data-proof="close" aria-label="Close">'+icon('x')+'</button></header>'+
   '<div class="scan-add"><label class="btn">'+icon('camera')+'<span data-proof-label>Take photo</span><input type="file" accept="image/*" capture="environment" data-proof="camera" hidden></label>'+
   '<label class="btn alt">'+icon('upload')+'Choose photo<input type="file" accept="image/*" data-proof="pick" hidden></label></div>'+
-  '<div class="proof-stage"><p class="scan-empty">'+icon('camera')+'<span>Your photo will appear here, with the date, time and names printed on it.</span></p>'+
+  '<div class="proof-stage"><p class="scan-empty">'+icon('camera')+'<span>'+esc(T.empty)+'</span></p>'+
   '<canvas class="proof-canvas" hidden></canvas></div>'+
   '<div class="proof-fields">'+
-   '<label class="proof-field"><span>Received by <b aria-hidden="true">*</b></span><input type="text" data-proof="name" maxlength="120" autocomplete="off" placeholder="Name of the person who received them"></label>'+
-   '<label class="proof-field"><span>Position or office</span><input type="text" data-proof="position" maxlength="120" autocomplete="off" placeholder="e.g. Records Section, Division Office"></label></div>'+
-  '<label class="scan-clean proof-consent"><input type="checkbox" data-proof="agree"> <span>I asked the receiver and they agreed to be in the photo.</span></label>'+
-  '<p class="proof-privacy">Only the people on this transmittal and District administrators can see the photo.</p>'+
+   '<label class="proof-field"><span>Received by <b aria-hidden="true">*</b></span><input type="text" data-proof="name" maxlength="120" autocomplete="off" placeholder="'+esc(T.name)+'" value="'+esc(receiver||'')+'"></label>'+
+   '<label class="proof-field"><span>Position or office</span><input type="text" data-proof="position" maxlength="120" autocomplete="off" placeholder="'+esc(T.where)+'" value="'+esc(position||'')+'"></label></div>'+
+  (receipt?'':'<label class="scan-clean proof-consent"><input type="checkbox" data-proof="agree"> <span>I asked the receiver and they agreed to be in the photo.</span></label>')+
+  '<p class="proof-privacy">'+esc(T.privacy)+'</p>'+
   '<p class="scan-message" hidden></p>'+
   '<footer class="scan-foot"><span class="scan-count"></span>'+
   '<button type="button" class="btn alt" data-proof="close">Cancel</button>'+
-  '<button type="button" class="btn" data-proof="save" disabled>'+icon('check')+'Save proof photo</button></footer></div>';
+  '<button type="button" class="btn" data-proof="save" disabled>'+icon('check')+esc(T.save)+'</button></footer></div>';
  document.body.append(back);document.body.classList.add('scan-open');
  const $=sel=>back.querySelector(sel);
  const canvas=$('.proof-canvas');
- const fields=()=>({receiver:$('[data-proof="name"]').value.trim(),position:$('[data-proof="position"]').value.trim(),agree:$('[data-proof="agree"]').checked});
+ const fields=()=>({receiver:$('[data-proof="name"]').value.trim(),position:$('[data-proof="position"]').value.trim(),agree:receipt||!!$('[data-proof="agree"]')?.checked});
  const message=(text,bad)=>{const m=$('.scan-message');m.hidden=!text;m.textContent=text||'';m.classList.toggle('is-bad',!!bad);};
  const ready=()=>{const f=fields();$('[data-proof="save"]').disabled=busy||!img||f.receiver.length<2||!f.agree;};
- const draw=()=>{if(!img)return;const f=fields();stamp(canvas,img,{number,taker,receiver:f.receiver,position:f.position,when:taken});};
+ const draw=()=>{if(!img)return;const f=fields();stamp(canvas,img,{label:T.label,number,taker,receiver:f.receiver,position:f.position,when:taken});};
  const close=()=>{
   clearTimeout(timer);if(img?.close)img.close();back.remove();
   if(!document.querySelector('.scan-backdrop'))document.body.classList.remove('scan-open');
@@ -131,7 +150,7 @@ function open({number,taker,save,onSaved}={}){
   if(what!=='save')return;
   const f=fields();
   if(!img){message('Take the photo first.',true);return;}
-  if(f.receiver.length<2){message('Type the name of the person who received the documents.',true);return;}
+  if(f.receiver.length<2){message(receipt?'Type the name of the person who stamped or signed it.':'Type the name of the person who received the documents.',true);return;}
   if(!f.agree){message('Ask the receiver first, then tick the box.',true);return;}
   busy=true;ready();b.textContent='Saving…';
   try{
@@ -141,7 +160,7 @@ function open({number,taker,save,onSaved}={}){
    await save(blob,f);
    close();onSaved?.();
   }catch(err){
-   busy=false;b.innerHTML=icon('check')+'Save proof photo';ready();
+   busy=false;b.innerHTML=icon('check')+esc(T.save);ready();
    message(err?.message||String(err),true);
   }
  });
@@ -149,8 +168,8 @@ function open({number,taker,save,onSaved}={}){
 }
 
 /* ---------- showing the photos ---------- */
-function thumbs(list,key){
- return '<div class="proof-list">'+list.map(p=>'<button type="button" class="proof-thumb" data-a="proof-view" data-key="'+esc(key)+'" data-id="'+esc(p.id)+'" aria-label="Open the proof photo: received by '+esc(p.receiver_name)+'">'+
+function thumbs(list,key,action){
+ return '<div class="proof-list">'+list.map(p=>'<button type="button" class="proof-thumb" data-a="'+esc(action||'proof-view')+'" data-key="'+esc(key)+'" data-id="'+esc(p.id)+'" aria-label="Open the proof photo: received by '+esc(p.receiver_name)+'">'+
   '<span class="proof-img">'+(p.url?'<img src="'+esc(p.url)+'" alt="" loading="lazy">':icon('camera'))+'</span>'+
   '<span class="proof-cap"><strong>'+esc(p.receiver_name)+'</strong>'+
   '<small>'+(p.transmittal_number?esc(p.transmittal_number)+' · ':'')+esc(stampTime(p.taken_at))+'</small></span></button>').join('')+'</div>';
@@ -177,11 +196,11 @@ function view(p,{canRemove,onDownload,onRemove}={}){
  let busy=false;
  const back=document.createElement('div');back.className='scan-backdrop proof-viewer';
  back.innerHTML='<div class="scan-dialog proof-view-dialog" role="dialog" aria-modal="true" aria-labelledby="proof-view-title">'+
-  '<header class="scan-head"><div><h3 id="proof-view-title">Proof of handover'+(p.transmittal_number?' · '+esc(p.transmittal_number):'')+'</h3>'+
+  '<header class="scan-head"><div><h3 id="proof-view-title">'+esc(p.title||'Proof of handover')+(p.transmittal_number?' · '+esc(p.transmittal_number):'')+'</h3>'+
   '<p>Received by <strong>'+esc(p.receiver_name)+'</strong>'+(p.receiver_position?', '+esc(p.receiver_position):'')+
   '. Photo by '+esc(p.taken_by_name||'an i-TRACK user')+', '+esc(stampTime(p.taken_at))+'.</p></div>'+
   '<button type="button" class="scan-close" data-pv="close" aria-label="Close">'+icon('x')+'</button></header>'+
-  '<div class="proof-full">'+(p.url?'<img src="'+esc(p.url)+'" alt="Proof of handover photo">':
+  '<div class="proof-full">'+(p.url?'<img src="'+esc(p.url)+'" alt="'+esc(p.title||'Proof of handover')+' photo">':
    '<p class="scan-empty">'+icon('camera')+'<span>The photo could not load. Close it and open it again.</span></p>')+'</div>'+
   '<p class="scan-message" hidden></p>'+
   '<footer class="scan-foot">'+(canRemove?'<button type="button" class="btn alt proof-remove" data-pv="remove">'+icon('trash')+'Remove photo</button>':'')+

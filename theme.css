@@ -2081,3 +2081,58 @@ body.scan-open{overflow:hidden}
 }
 .letter-doc-names .field{margin:0 0 10px}
 .letter-doc-names .field label{font-size:12.5px;font-weight:600;color:var(--muted)}
+
+/* ---------------------------------------------------------------------
+   32  Route a document: "Where is it going?" first, then only the
+       fields that place needs
+   --------------------------------------------------------------------- */
+#form-doc:not([data-dest]) .route-step2{display:none}
+#form-doc[data-dest] .route-where{display:none}
+.route-where{display:flex;flex-direction:column;gap:14px;padding:4px 0 8px}
+.route-where-title{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--text)}
+.route-where-grid{display:flex;flex-direction:column;gap:10px}
+.route-where-btn{display:flex;align-items:center;gap:14px;width:100%;min-height:76px;padding:14px 16px;border:1.5px solid var(--line-strong);border-radius:16px;
+  background:var(--paper);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.route-where-btn:hover{border-color:var(--primary);background:var(--hover)}
+.route-where-btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.route-where-btn:active{transform:scale(.99)}
+.route-where-btn>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.route-where-btn strong{font-size:17px;font-weight:700;line-height:1.25}
+.route-where-btn small{font-size:13px;color:var(--muted)}
+.route-where-icon{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:14px;background:var(--note-bg);color:var(--primary)}
+.route-where-icon svg{width:24px;height:24px}
+.route-where-go{color:var(--faint);flex:none}
+.route-where-go svg{width:20px;height:20px}
+.route-where-link{align-self:center;min-height:44px;padding:8px 14px;border:0;background:none;color:var(--primary);font:inherit;font-size:14.5px;font-weight:600;
+  text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.route-where-ready{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:13.5px;color:var(--muted)}
+.route-where-ready svg{width:16px;height:16px}
+.route-going{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px 12px;border-radius:14px;background:var(--note-bg);font-size:14.5px}
+.route-going>span:nth-child(2){flex:1;min-width:0}
+.route-going-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--paper);color:var(--primary)}
+.route-going-icon svg{width:19px;height:19px}
+#form-doc:not([data-dest="district"]):not([data-dest="division"]) .route-return-field{display:none}
+#form-doc[data-dest="division"] .route-recipient-field,#form-doc[data-dest="personal"] .route-recipient-field{display:none}
+.route-return-field>label.small{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px}
+.route-recipient-note:empty{display:none}
+@media(max-width:820px){
+  .route-where-title{font-size:22px}
+  .route-where-btn{min-height:84px}
+}
+#doc-submit-btn[hidden],.route-type-suggestion[hidden]{display:none!important}
+
+/* ---------------------------------------------------------------------
+   33  Photo of the stamped copy counts as received
+   --------------------------------------------------------------------- */
+.receipt-ask{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:14px;border:1.5px solid var(--primary);border-radius:16px;background:var(--note-bg)}
+.receipt-ask>div{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.receipt-ask strong{font-size:14.5px;line-height:1.35}
+.receipt-ask small{font-size:13px;line-height:1.45;color:var(--muted)}
+.receipt-ask-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:var(--paper);color:var(--primary)}
+.receipt-ask-icon svg{width:22px;height:22px}
+.receipt-ask .btn{flex:none}
+.receipt-box .proof-icon{color:var(--good-solid,#16794c)}
+.rt-row-actions [data-a="receipt-take"] svg{width:15px;height:15px}
+@media(max-width:820px){
+  .receipt-ask .btn{width:100%;justify-content:center;min-height:46px}
+}

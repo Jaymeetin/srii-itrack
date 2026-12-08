@@ -48,7 +48,7 @@ const firstView=knownViews.has(urlView)?urlView:'dashboard';
 localStorage.removeItem('srii-current-view');
 const state={session:null,profile:null,schools:[],announcements:[],profiles:[],docs:[],docTypes:[],docTypeRequests:[],recipients:[],monitor:[],monitorSchool:null,monitorSchoolFiles:[],monitorSchoolDetails:null,oversightUploads:[],oversightShowAllUploads:false,connectedFilter:'',monitorStatusFilter:'',reportFilter:'',navTrail:[],monitorDetail:null,monitorFiles:[],selectedId:sessionStorage.getItem('srii-last-announcement')||'',view:firstView,authMode:arrivedFromExpiredEmailLink?'resend':importedQueueTicket?'queue':'login',emailHelpReason:arrivedFromExpiredEmailLink?'expired':'',queueTicket:importedQueueTicket||localStorage.getItem('srii-registration-queue-ticket')||'',queueInfo:null,adminRegistrationQueue:[],lastSignupEmail:'',emailRetryAt:Number(localStorage.getItem('srii-email-retry-after')||0),recoveryReady:false,accountEmails:[],showRemovedAccounts:false,modal:null,detail:null,routes:[],approvals:[],divisionHistory:[],districtHistory:[],documentDistrictStatuses:[],routeHistory:[],theme:localStorage.getItem('srii-theme')||'light',busy:false,file:null,compressed:null,fileNote:'',counts:null,schoolSubmissions:[],schoolAssignments:[],docAttachments:[],schoolSubmissionDocs:[],compliances:[],selectedSchoolSubmission:null,docAttachmentError:'',reviewSelectedId:sessionStorage.getItem('srii-review-announcement')||'',reviewRows:[],reviewCompliances:[],reviewAllCompliances:[],reviewVersions:[],reviewRequired:0,schoolFiles:[],schoolFilesSchool:'',schoolFilesAnnouncement:'',schoolFilesVersions:'all',districtReport:[],divisionData:{transmittals:[],items:[],eligible:[],people:[]},divisionSelected:'',divisionNotices:[],documentNotices:[],notificationLimit:50,notificationHasMore:false,divisionRetrievable:[],divisionSearchResults:[],divisionQuery:'',districtData:{eligible:[],transmittals:[],items:[],claimable:[],people:[]},districtPicked:new Set(),districtSubmitPicked:new Set(),districtSelected:'',districtSchoolId:'',adminDocumentTypes:{types:[],requests:[]},documentDivisionStatuses:[],approverAssignments:[],announcementApproverEditing:null,announcementEditId:null,announcementEditorData:null,announcementCancelId:null,transmittalEditing:false,retrievalData:{},retrievalPicked:new Set(),retrievalSlipPicked:new Set(),retrievalScope:'all',retrievalOrder:'recent',retrievalTransmittal:'',retrievalTurnoverPicked:new Set(),retrievalDistrictPicked:new Set(),retrievalSearch:'',privateDetails:null,profileRequests:[],userFeedback:[],feedbackInbox:[],adminFeedbackEntries:[],feedbackAuthors:[],feedbackFilter:'all',feedbackType:'all',versionHistoryLatestFirst:false,versionHistoryDocumentedOnly:false,issue:null,maintenance:{enabled:false,message:''},systemUpdates:[],recoveryScan:null,misfiledReview:null,recoveryChecking:false,actionItems:[],actionPopupOpen:false,actionError:false,docAdminData:{documents:[],total_matching:0},docAdminScope:'active',docAdminSearch:'',docAdminTarget:null,docAdminStage:0,docAdminSampleMode:false,docAdminSampleStage:0,docAdminSampleIds:[]};
 document.documentElement.dataset.theme=state.theme;
-state.proofs={};state.proofArgs={};state.detailProofs=[];
+state.proofs={};state.proofArgs={};state.detailProofs=[];state.receipts={};state.receiptArgs={};state.detailReceipts=[];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Presentation helpers (icons.js). They only return markup or a colour family; a missing
 // icons.js leaves the text labels intact instead of breaking the page.
@@ -2146,6 +2146,7 @@ function documentRoutes(id){return (state.routeHistory||[]).filter(r=>r.document
  .sort((a,b)=>new Date(a.sent_at)-new Date(b.sent_at)||String(a.route_id).localeCompare(String(b.route_id)));}
 function routeState(r){
  if(!r)return {label:'Not routed',kind:'muted'};
+ if(r.route_status==='received'&&!r.processed_at&&receiptFor(r.route_id))return {label:'Received (photo of stamped copy) · Awaiting action',kind:'received'};
  if(r.route_status==='withdrawn')return {label:'Delivery withdrawn',kind:'muted'};
  if(r.processed_at)return {label:'Processed · See History',kind:'received'};
  if(r.route_status==='awaiting_ack')return {label:'Not yet received',kind:'pending'};
@@ -2175,7 +2176,7 @@ function routingOverview(d){
   (steps.length>1?' · '+(steps.length-1)+' earlier handoff(s)':'')+'</span>'+
   '<div class="routing-people"><div><small>Sender</small>'+routePerson(last.sender_name,last.sender_office)+'</div>'+
   '<div><small>Recipient</small>'+routePerson(last.recipient_name,last.recipient_office)+'</div></div>'+
-  (last.acknowledged_at?'<span class="small muted">Acknowledged '+esc(date(last.acknowledged_at))+'</span>':'')+'</div>';
+  (last.acknowledged_at?'<span class="small muted">'+(receiptFor(last.route_id)?'Received '+esc(date(last.acknowledged_at))+' · photo of the stamped copy':'Acknowledged '+esc(date(last.acknowledged_at)))+'</span>':'')+'</div>';
 }
 function routingTimeline(routes,approvals=[],divisionEvents=[],districtEvents=[]){
  if(!routes.length&&!approvals.length&&!divisionEvents.length&&!districtEvents.length)return '<p class="note">No routing events recorded yet.</p>';
@@ -2184,7 +2185,9 @@ function routingTimeline(routes,approvals=[],divisionEvents=[],districtEvents=[]
   const sender=r.sender_name||'Unknown sender',recipient=r.recipient_name||'Unknown recipient';
   const action=r.route_action==='sent'?'Document sent':r.route_action==='forwarded'?'Document forwarded':r.route_action==='returned'?'Returned for correction':label(r.route_action);
   if(r.sent_at)events.push({when:r.sent_at,title:action,who:sender,detail:'To: '+recipient+(r.recipient_office?' · '+r.recipient_office:''),note:r.route_note||''});
-  if(r.acknowledged_at)events.push({when:r.acknowledged_at,title:'Receipt acknowledged',who:recipient,detail:'Received from: '+sender,note:''});
+  const photo=r.acknowledged_at&&receiptFor(r.route_id);
+  if(photo)events.push({when:r.acknowledged_at,title:'Received · photo of the stamped copy',who:photo.taken_by_name||sender,detail:'Received by: '+photo.receiver_name+(photo.receiver_position?' · '+photo.receiver_position:''),note:''});
+  else if(r.acknowledged_at)events.push({when:r.acknowledged_at,title:'Receipt acknowledged',who:recipient,detail:'Received from: '+sender,note:''});
   if(r.processed_at&&!approvals.some(a=>a.route_id===r.route_id))events.push({when:r.processed_at,title:r.route_status==='withdrawn'?'Pending delivery withdrawn':i<routes.length-1?'Routing processed':'Document processing recorded',who:r.route_status==='withdrawn'?sender:recipient,detail:'Route status: '+routeState(r).label,note:''});
  });
  approvals.forEach(a=>{const route=routes.find(r=>r.route_id===a.route_id);events.push({when:a.approved_at,title:'Document approved',who:route?.recipient_name||'Assigned recipient',detail:'Approval recorded and current route closed',note:a.remarks||''});});
@@ -2289,9 +2292,9 @@ function documentPage(){
   '<div class="compact-doc-list">'+(rows.join('')||'<p class="empty">No documents or school submissions found.</p>')+'</div></div>';
 }
 
-function districtPage(){return window.ITRACK_DISTRICT_VIEW?.(state,{esc,date,label,proofBox})||'<p class="note">District transmittal module could not load. Refresh.</p>';}
+function districtPage(){return window.ITRACK_DISTRICT_VIEW?.(state,{esc,date,label,proofBox,receiptBox,receiptButton})||'<p class="note">District transmittal module could not load. Refresh.</p>';}
 function documentTypesAdminPage(){return window.ITRACK_TYPES_VIEW?.(state,{esc,date})||'<p class="note">Document Types module could not load. Refresh.</p>';}
-function retrievalPage(){return window.ITRACK_RETRIEVAL_VIEW?.(state,{esc,date,label,divisionStageLabel})||'<p class="note">Retrieval module did not load. Refresh the application.</p>';}
+function retrievalPage(){return window.ITRACK_RETRIEVAL_VIEW?.(state,{esc,date,label,divisionStageLabel,receiptBox,receiptButton})||'<p class="note">Retrieval module did not load. Refresh the application.</p>';}
 function updatePickList(list){
  if(!list)return;
  const boxes=[...list.querySelectorAll('input[type="checkbox"]:not(:disabled)')];
@@ -2303,9 +2306,9 @@ function updatePickList(list){
 }
 /* ---- proof of handover photos (proof.js draws them; this loads and saves) ---- */
 const PROOF_BUCKET='proof-photos';
-async function signProofs(list){
+async function signProofs(list,bucket=PROOF_BUCKET){
  if(!list.length)return list;
- const {data}=await db.storage.from(PROOF_BUCKET).createSignedUrls(list.map(p=>p.file_path),3600);
+ const {data}=await db.storage.from(bucket).createSignedUrls(list.map(p=>p.file_path),3600);
  const byPath=new Map((data||[]).map(u=>[u.path,u.signedUrl]));
  list.forEach(p=>{p.url=byPath.get(p.file_path)||'';});
  return list;
@@ -2331,6 +2334,40 @@ async function loadProofs(kind,id){
  state.proofs[key]=next;
  const box=document.querySelector('[data-proof-box="'+CSS.escape(key)+'"]'),args=state.proofArgs[key];
  if(box&&args){const html=window.ITRACK_PROOF.panel({...args,st:next});if(html)box.outerHTML=html;else box.remove();}
+}
+/* ---- stamped-copy photos: a photo of the receiving copy counts as received ---- */
+const RECEIPT_BUCKET='receipt-proofs';
+const receiptFor=routeId=>(state.detailReceipts||[]).find(p=>p.kind==='route'&&p.target_id===routeId&&p.counted_as_receipt);
+const receiptButton=(kind,id,number,receiver,cls)=>'<button type="button" class="btn '+(cls||'')+'" data-a="receipt-take" data-kind="'+esc(kind)+'" data-id="'+esc(id)+'"'+
+ ' data-number="'+esc(number||'')+'" data-receiver="'+esc(receiver||'')+'">'+ico('camera')+'Photo of stamped copy</button>';
+// A list of the receipt photos for some District or Division items; shows nothing until one exists.
+function receiptBox(kind,key,ids,title){
+ if(!ids?.length||!window.ITRACK_PROOF)return '';
+ const st=state.receipts[key],sig=ids.slice().sort().join(',');
+ state.receiptArgs[key]={kind,ids,title};
+ if(!st||st.sig!==sig||(!st.loading&&Date.now()-(st.loadedAt||0)>45*60*1000)){
+  state.receipts[key]={...(st||{}),sig,loading:true};setTimeout(()=>loadReceipts(key),0);
+ }
+ return receiptPanel(key);
+}
+function receiptPanel(key){
+ const st=state.receipts[key]||{},list=st.list||[],args=state.receiptArgs[key]||{};
+ if(!list.length)return '<div data-receipt-box="'+esc(key)+'" hidden></div>';
+ return '<section class="proof-box receipt-box" data-receipt-box="'+esc(key)+'"><div class="proof-head"><span class="proof-icon" aria-hidden="true">'+ico('checkCircle')+'</span>'+
+  '<div class="proof-title"><strong>'+esc(args.title||'Proof of receipt')+'</strong><small>Photos of the stamped or signed receiving copies.</small></div></div>'+
+  window.ITRACK_PROOF.thumbs(list,key,'receipt-view')+'</section>';
+}
+async function loadReceipts(key){
+ const args=state.receiptArgs[key];if(!args)return;
+ const prev=state.receipts[key]||{};let next;
+ try{
+  const {data,error}=await db.rpc('i_track_receipt_photos',{p_kind:args.kind,p_targets:args.ids});
+  if(error)throw error;
+  next={sig:prev.sig,list:await signProofs(data||[],RECEIPT_BUCKET),loadedAt:Date.now()};
+ }catch(e){next={sig:prev.sig,list:[],loadedAt:Date.now(),error:e?.message||String(e)};}
+ state.receipts[key]=next;
+ const box=document.querySelector('[data-receipt-box="'+CSS.escape(key)+'"]');
+ if(box)box.outerHTML=receiptPanel(key);
 }
 const letterText=html=>{const d=document.createElement('div');d.innerHTML=String(html||'').replace(/<br>/g,' ');return (d.textContent||'').trim();};
 function divisionPage(){
@@ -2738,6 +2775,62 @@ function archivePage(){
    camera that stays open, pictures over 2 MB made smaller, pictures into one PDF,
    help when over 30 MB. Kept in state so the list survives a redraw. ---- */
 const ROUTE_LIMIT=30*1024*1024;
+/* Route a document: first "Where is it going?", then only the fields that
+   place needs. The hidden radios keep the form's destination value. */
+const ROUTE_PLACES={
+ district:{name:'District office',icon:'building',who:'Give it to someone at the District?',
+  note:'Leave it blank if you will bring it with a District transmittal (Send papers to the District).'},
+ division:{name:'Division office',icon:'send',who:'',
+  note:''},
+ school:{name:'My school',icon:'school',who:'Give it to',
+  note:'They see it in i-TRACK. Leave it blank to just save it in your school records.'},
+ personal:{name:'Just a record for myself',icon:'folder',who:'',note:''}
+};
+function routeRecipientOptions(dest){
+ const me=state.session?.user?.id;
+ const mySchool=state.schools.find(x=>x.id===state.profile?.school_id)?.name||'';
+ const people=(state.recipients||[]).filter(x=>x.user_id!==me);
+ const first=dest==='district'?'District Office':dest==='school'?mySchool:'';
+ const opt=x=>'<option value="'+esc(x.user_id)+'">'+esc(x.display_name)+(x.school_name&&x.school_name!==first?' · '+esc(x.school_name):'')+'</option>';
+ const blank='<option value="">'+(dest==='district'?'No one, I will bring it with a transmittal':dest==='school'?'No one, just save it':'No one')+'</option>';
+ if(!first)return blank+people.map(opt).join('');
+ const top=people.filter(x=>x.school_name===first),rest=people.filter(x=>x.school_name!==first);
+ if(!top.length)return blank+people.map(opt).join('');
+ return blank+(top.length?'<optgroup label="'+esc(first)+'">'+top.map(opt).join('')+'</optgroup>':'')+
+  (rest.length?'<optgroup label="Others">'+rest.map(opt).join('')+'</optgroup>':'');
+}
+function routeSubmitLabel(dest,recipient){
+ if(recipient)return 'Send';
+ return dest==='district'?'Save for the District':dest==='division'?'Save for the Division':dest==='personal'?'Save record':'Save';
+}
+function setRouteDest(dest){
+ const form=document.getElementById('form-doc');if(!form)return;
+ state.routeDest=dest||null;
+ const place=ROUTE_PLACES[dest];
+ const submit=document.getElementById('doc-submit-btn');
+ const tip=document.querySelector('.route-type-suggestion');
+ if(!place){
+  delete form.dataset.dest;if(submit)submit.hidden=true;if(tip)tip.hidden=true;
+  form.querySelector('.route-where-btn')?.focus();return;
+ }
+ form.dataset.dest=dest;
+ const radio=form.querySelector('input[name="destination"][value="'+dest+'"]');if(radio)radio.checked=true;
+ form.querySelector('.route-going-name').textContent=place.name;
+ form.querySelector('.route-going-icon').innerHTML=ico(place.icon);
+ const who=form.querySelector('#doc-recipient');
+ if(who){
+  const keep=who.value;
+  who.innerHTML=routeRecipientOptions(dest);
+  if(place.who&&keep&&who.querySelector('option[value="'+CSS.escape(keep)+'"]'))who.value=keep;
+  if(!place.who)who.value='';
+ }
+ form.querySelector('.route-recipient-label').textContent=place.who||'Give it to';
+ form.querySelector('.route-recipient-note').textContent=place.note;
+ if(submit){submit.hidden=false;submit.textContent=routeSubmitLabel(dest,who?.value);}
+ if(tip)tip.hidden=false;
+ const title=form.querySelector('[name="subject"]');
+ if(title&&!title.value)title.focus();
+}
 const routeIsPic=x=>/^image\//.test(window.ITRACK_UPLOAD?.mimeFor(x.file)||'');
 function routeAttachHtml(){
  const H=window.ITRACK_UPLOAD,list=state.routeFiles||[],fmt=b=>H?H.fmt(b):Math.round(b/1024)+' KB';
@@ -2881,51 +2974,52 @@ function modalHtml(){
    '<div class="approver-list">'+state.recipients.map(u=>'<label><input type="checkbox" class="announcement-approver-pick" value="'+esc(u.user_id)+'"'+(assigned.has(u.user_id)?' checked':'')+'> '+esc(u.display_name)+'</label>').join('')+'</div>';
   footer='<button class="btn alt" data-a="close">Cancel</button><button class="btn" data-a="save-approvers">Save Approvers</button>';
  }else if(m==='send'){
-  title='Route Document';
-  const recipientOptions=state.recipients.map(x=>
-   '<option value="'+esc(x.user_id)+'">'+esc(x.display_name)+'</option>').join('');
-  body='<p class="route-form-intro">Create a document record, send it to a colleague, or prepare it for Division submission.</p>'+
-   '<form id="form-doc" class="route-document-form">'+
+  title='Route a document';
+  const dest=state.routeDest||'';
+  const where=(d,icon,name,sub)=>'<button type="button" class="route-where-btn" data-a="route-dest" data-dest="'+d+'">'+
+   '<span class="route-where-icon" aria-hidden="true">'+ico(icon)+'</span><span><strong>'+name+'</strong><small>'+sub+'</small></span>'+
+   '<span class="route-where-go" aria-hidden="true">'+ico('chevronRight')+'</span></button>';
+  body='<form id="form-doc" class="route-document-form"'+(dest?' data-dest="'+esc(dest)+'"':'')+'>'+
+   '<div class="route-where" role="group" aria-labelledby="route-where-title">'+
+    '<h3 id="route-where-title" class="route-where-title">Where is it going?</h3>'+
+    '<div class="route-where-grid">'+
+     where('district','building','District office','Papers for the District')+
+     where('division','send','Division office','Goes with a Division transmittal')+
+     where('school','school','My school','Give it to someone in your school')+
+    '</div>'+
+    '<button type="button" class="route-where-link" data-a="route-dest" data-dest="personal">Just keep a record for myself</button>'+
+    ((state.routeFiles||[]).length?'<p class="route-where-ready">'+ico('paperclip')+'<span>'+state.routeFiles.length+' file'+(state.routeFiles.length===1?' is':'s are')+' ready to attach.</span></p>':'')+
+   '</div>'+
+   '<div class="route-step2">'+
+    '<div class="route-going"><span class="route-going-icon" aria-hidden="true"></span><span>Going to <strong class="route-going-name"></strong></span>'+
+     '<button type="button" class="btn alt tiny" data-a="route-dest-change">Change</button></div>'+
+    '<div class="route-destination-radios" hidden>'+['school','district','division','personal'].map(d=>
+     '<input type="radio" name="destination" value="'+d+'" tabindex="-1"'+(d===(dest||'school')?' checked':'')+'>').join('')+'</div>'+
     '<div class="route-form-grid">'+field('Document Title','subject')+
     '<div class="field"><label for="doc-type">Document Type</label><select name="type" id="doc-type" required>'+
      '<option value="">Select document type</option>'+
      state.docTypes.map(x=>'<option value="'+esc(x.name)+'">'+esc(x.name)+'</option>').join('')+
     '</select></div></div>'+
-    '<div class="field route-recipient-field"><label for="doc-recipient">Recipient <span class="route-optional">(optional)</span></label>'+
-     '<select name="recipient" id="doc-recipient"><option value="">No recipient — Save In School</option>'+
-     recipientOptions+'</select>'+
-     '<p class="route-field-note">Choose a verified, approved user. Selecting your own name or leaving this blank saves the document <strong>In School</strong>.</p></div>'+
-    '<div class="route-destination" role="group" aria-labelledby="route-destination-label">'+
-     '<div class="route-section-label" id="route-destination-label">Destination</div>'+
-     '<div class="route-destination-grid">'+
-      '<label class="route-destination-choice"><input type="radio" name="destination" value="school" checked>'+
-       '<span><strong>School Only</strong><small>School-level record</small></span></label>'+
-      '<label class="route-destination-choice"><input type="radio" name="destination" value="district">'+
-       '<span><strong>District</strong><small>For district processing</small></span></label>'+
-      '<label class="route-destination-choice"><input type="radio" name="destination" value="division">'+
-       '<span><strong>Division</strong><small>Eligible for transmittal</small></span></label>'+
-      '<label class="route-destination-choice"><input type="radio" name="destination" value="personal">'+
-       '<span><strong>Personal Record</strong><small>Complete on save; edit or forward later</small></span></label>'+
-     '</div>'+
-     '<p class="route-field-note">Division documents can appear in any authorized user’s transmittal immediately—no recipient approval needed.</p>'+
-    '</div>'+
-    '<div id="doc-return-field" class="field" style="display:none"><label>Is this document expected to return?</label>'+
-     '<label class="small"><input type="radio" name="return_required" value="no"> No — complete when physical submission is confirmed</label>'+
-     '<label class="small"><input type="radio" name="return_required" value="yes" checked> Yes — require rightful-owner final receipt</label>'+
-     '<p class="route-field-note">No Return documents complete automatically on confirmed physical submission.</p></div>'+
+    '<div class="field route-recipient-field"><label for="doc-recipient"><span class="route-recipient-label">Give it to</span> <span class="route-optional">(optional)</span></label>'+
+     '<select name="recipient" id="doc-recipient">'+routeRecipientOptions(dest)+'</select>'+
+     '<p class="route-field-note route-recipient-note"></p></div>'+
+    '<div id="doc-return-field" class="field route-return-field"><label>Will it come back to you?</label>'+
+     '<label class="small"><input type="radio" name="return_required" value="yes" checked> Yes, I need it back</label>'+
+     '<label class="small"><input type="radio" name="return_required" value="no"> No, the office keeps it</label>'+
+     '<p class="route-field-note">If it comes back, whoever hands it to you can take a photo of your stamped or signed copy. That counts as received.</p></div>'+
     '<div class="field route-instructions-field"><label for="doc-notes">Instructions / Remarks <span class="route-optional">(optional)</span></label>'+
      '<textarea name="notes" id="doc-notes" rows="3" placeholder="Type your instructions or other details here…"></textarea></div>'+
     '<div class="field route-attachment-field"><label>Attachments <span class="route-optional">(optional)</span></label>'+
      routeAttachHtml()+'</div>'+
     '<p id="doc-save-message" class="route-save-message" role="status" aria-live="polite"></p>'+
-   '</form>'+
-   '<details class="route-type-suggestion"><summary>Missing a document type?</summary>'+
+   '</div></form>'+
+   '<details class="route-type-suggestion"'+(dest?'':' hidden')+'><summary>Missing a document type?</summary>'+
     '<div class="field"><label for="suggested-doc-type">Suggest a document type</label>'+
      '<input id="suggested-doc-type" type="text" maxlength="140" placeholder="Enter new document type"></div>'+
     '<button type="button" class="btn alt tiny" data-a="suggest-doc-type">Submit Type Suggestion</button>'+
     '<p id="type-suggestion-feedback" class="small muted" aria-live="polite">New types require District Administrator approval before use.</p></details>';
   footer='<button class="btn alt" data-a="close">Cancel</button>'+
-   '<button class="btn" id="doc-submit-btn" type="submit" form="form-doc">Save / Route Document</button>';
+   '<button class="btn" id="doc-submit-btn" type="submit" form="form-doc"'+(dest?'':' hidden')+'>'+esc(routeSubmitLabel(dest,''))+'</button>';
  }else if(m==='school-submission-detail'){
   const selected=(state.schoolSubmissionDocs||[]).find(f=>f.assignment_id===state.selectedSchoolSubmission);
   title=selected?(selected.announcement_code||'School Submission')+' · '+selected.school_name:'School Submission';
@@ -2950,7 +3044,12 @@ function modalHtml(){
   const canForwardSaved=d.status==='in_school'&&d.created_by===state.session.user.id;
   body='<h3>'+esc(d.subject)+'</h3><p class="sub">'+esc(d.document_type)+' · Created '+esc(date(d.created_at))+'</p>'+
    '<section class="routing-current-panel"><h3>Current Whereabouts / Responsible Handler</h3>'+routingOverview(d)+'</section>'+
+   (canChangePending&&window.ITRACK_PROOF?'<section class="receipt-ask"><span class="receipt-ask-icon" aria-hidden="true">'+ico('camera')+'</span>'+
+    '<div><strong>No need to wait for '+esc(last.recipient_name||'the receiver')+' to tap Acknowledge</strong>'+
+    '<small>Hand it over, ask them to stamp or sign your receiving copy, then take a photo of it. That counts as received.</small></div>'+
+    receiptButton('route',last.route_id,d.tracking_number,last.recipient_name)+'</section>':'')+
    '<section class="doc-detail-attachments"><h3>Attached Files</h3><div data-doc-files="'+esc(d.id)+'">'+attachmentListHtml(d.id)+'</div></section>'+
+   (state.detailReceipts?.length&&window.ITRACK_PROOF?'<section class="doc-detail-proof"><h3>Proof of receipt</h3>'+window.ITRACK_PROOF.thumbs(state.detailReceipts,'receipt-detail','receipt-view')+'</section>':'')+
    (state.detailProofs?.length&&window.ITRACK_PROOF?'<section class="doc-detail-proof"><h3>Proof of handover</h3>'+window.ITRACK_PROOF.thumbs(state.detailProofs,'detail')+'</section>':'')+
    '<details class="routing-history-collapse" open><summary><strong>Routing History</strong><span class="small muted"> Routing, approval and Division events · Tap to view complete journey</span></summary>'+routingTimeline(routes,state.approvals,state.divisionHistory,state.districtHistory)+'</details>';
   const editablePersonal=d.destination==='personal'&&d.completion_kind==='personal_record'&&
@@ -3006,18 +3105,20 @@ function modalHtml(){
 }
 async function openDetail(id){
  const d=state.docs.find(x=>x.id===id);if(!d)return;
- const [routes,approvals,division,district,proofs]=await Promise.all([
+ const [routes,approvals,division,district,proofs,receipts]=await Promise.all([
   db.rpc('i_track_document_route_history',{p_document_id:id}),
   db.rpc('i_track_document_approvals',{p_document_id:id}),
   db.rpc('i_track_document_division_events',{p_document_id:id}),
   db.rpc('i_track_document_district_events',{p_document_id:id}),
-  db.rpc('i_track_document_proof_photos',{p_document:id}).then(r=>r,()=>({data:[]}))
+  db.rpc('i_track_document_proof_photos',{p_document:id}).then(r=>r,()=>({data:[]})),
+  db.rpc('i_track_document_receipt_photos',{p_document:id}).then(r=>r,()=>({data:[]}))
  ]);
  if(routes.error)throw routes.error;
  if(approvals.error)throw approvals.error;
  if(division.error)throw division.error;
  if(district.error)throw district.error;
  state.detailProofs=proofs?.error?[]:await signProofs(proofs?.data||[]).catch(()=>[]);
+ state.detailReceipts=receipts?.error?[]:await signProofs(receipts?.data||[],RECEIPT_BUCKET).catch(()=>[]);
  state.detail=d;state.routes=routes.data||[];state.approvals=approvals.data||[];state.divisionHistory=division.data||[];state.districtHistory=district.data||[];
  await loadRecipients();state.modal='detail';show();
 }
@@ -3622,6 +3723,51 @@ async function click(e){
     onSaved:async()=>{await loadProofs(kind,id);pop('Proof photo saved. Thank you!');}});
    return;
   }
+  if(a==='receipt-take'){
+   const kind=t.dataset.kind,id=t.dataset.id,number=t.dataset.number||'';
+   if(!window.ITRACK_PROOF)throw Error('Refresh the page, then try again.');
+   const docId=state.modal==='detail'?state.detail?.id:null;
+   window.ITRACK_PROOF.open({mode:'receipt',number,taker:state.profile?.display_name||'',receiver:t.dataset.receiver||'',
+    save:async(blob,f)=>{
+     const path=kind+'/'+id+'/'+crypto.randomUUID()+'.jpg';
+     const put=await db.storage.from(RECEIPT_BUCKET).upload(path,blob,{contentType:'image/jpeg',upsert:false});
+     if(put.error)throw put.error;
+     const {data,error}=await db.rpc('i_track_record_receipt_photo',{p_kind:kind,p_target:id,p_file_path:path,
+      p_receiver_name:f.receiver,p_receiver_position:f.position||null,p_file_size:blob.size});
+     if(error)throw error;
+     return data;
+    },
+    onSaved:async()=>{
+     await load();
+     if(docId&&state.docs.some(d=>d.id===docId))await openDetail(docId);
+     pop('Photo saved. It now counts as received.');
+    }});
+   return;
+  }
+  if(a==='receipt-view'){
+   const key=t.dataset.key;
+   const list=key==='receipt-detail'?(state.detailReceipts||[]):(state.receipts[key]?.list||[]);
+   const p=list.find(x=>x.id===t.dataset.id);
+   if(!p||!window.ITRACK_PROOF)throw Error('Photo not found. Refresh the page.');
+   window.ITRACK_PROOF.view({...p,title:'Proof of receipt'},{canRemove:yesAdmin(),
+    onDownload:async()=>{
+     const {data,error}=await db.storage.from(RECEIPT_BUCKET).download(p.file_path);
+     if(error)throw error;
+     const url=URL.createObjectURL(data),link=document.createElement('a');
+     const day=new Date(new Date(p.taken_at).getTime()+8*60*60*1000).toISOString().slice(0,10);
+     link.href=url;link.download='Receipt_'+String(p.receiver_name||'copy').replace(/[^A-Za-z0-9-]+/g,'_')+'_'+day+'.jpg';
+     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    },
+    onRemove:async()=>{
+     const reason=prompt('Why remove this photo? It still counts as received. (required)');if(!reason?.trim())return false;
+     const {error}=await db.rpc('i_track_hide_receipt_photo',{p_photo:p.id,p_reason:reason});
+     if(error)throw error;
+     if(key==='receipt-detail'){state.detailReceipts=state.detailReceipts.filter(x=>x.id!==p.id);show();}
+     else await loadReceipts(key);
+     pop('Photo removed.');return true;
+    }});
+   return;
+  }
   if(a==='proof-view'){
    const key=t.dataset.key;
    const list=key==='detail'?(state.detailProofs||[]):(state.proofs[key]?.list||[]);
@@ -4115,8 +4261,8 @@ async function click(e){
     try{
      if(target==='document'){
       await Promise.all([loadRecipients(),loadDocumentTypes()]);
-      state.routeFiles=[item];state.routeMsg={text:'Scanned PDF added ('+note+'). Fill in the details, then Save / Route.'};
-      state.modal='send';show();
+      state.routeFiles=[item];state.routeMsg={text:'Scanned PDF added ('+note+'). Choose where it is going, then fill in the details.'};
+      state.routeDest=null;state.modal='send';show();
      }else{
       window.ITRACK_PENDING_FILES={kind:'announcement',items:[item]};
       if(id)window.ITRACK_UPLOAD_TARGET=id;
@@ -4289,7 +4435,9 @@ async function click(e){
    const field=document.getElementById('suggested-doc-type');if(field)field.value='';
    pop('Document type suggestion submitted for review.');return;
   }
-  if(a==='send'){if(isOic())throw new Error('OIC-PSDS accounts cannot route documents.');await Promise.all([loadRecipients(),loadDocumentTypes()]);state.routeFiles=[];state.routeMsg=null;state.modal='send';show();return;}
+  if(a==='send'){if(isOic())throw new Error('OIC-PSDS accounts cannot route documents.');await Promise.all([loadRecipients(),loadDocumentTypes()]);state.routeFiles=[];state.routeMsg=null;state.routeDest=ROUTE_PLACES[t.dataset.dest]?t.dataset.dest:null;state.modal='send';show();return;}
+  if(a==='route-dest'){setRouteDest(t.dataset.dest);return;}
+  if(a==='route-dest-change'){setRouteDest(null);return;}
   if(a==='route-file-remove'){state.routeFiles?.splice(Number(t.dataset.i),1);refreshRouteAttach({text:''});return;}
   if(a==='route-scan'){
    if(!window.ITRACK_SCAN)throw Error('The camera scan is still loading. Try again in a moment.');
@@ -4731,7 +4879,8 @@ async function submit(e){
     const params={p_subject:clean(fd.get('subject')),p_document_type:clean(fd.get('type')),
      p_recipient_id:clean(fd.get('recipient'))||null,p_destination:clean(fd.get('destination'))||'school',
      p_return_required:['district','division'].includes(clean(fd.get('destination')))?clean(fd.get('return_required'))==='yes':true,p_notes:clean(fd.get('notes'))};
-    if(params.p_destination==='personal')params.p_recipient_id=null;
+    if(!form.dataset.dest)throw Error('Choose where it is going first.');
+    if(['personal','division'].includes(params.p_destination))params.p_recipient_id=null;
     if(params.p_recipient_id===state.session.user.id)params.p_recipient_id=null;
     if(!params.p_subject||!params.p_document_type)throw Error('Enter the document title and type.');
     if(!state.docTypes.some(x=>x.name===params.p_document_type))throw Error('Choose an approved document type.');
@@ -4864,13 +5013,11 @@ $.addEventListener('change',async e=>{
   updatePickList(e.target.closest('.pick-list'));
   return;
  }
- if(e.target.matches('input[name="destination"]')&&e.target.closest('#form-doc')){
-   const dest=e.target.value,ret=document.getElementById('doc-return-field');
-   const who=document.querySelector('#form-doc .route-recipient-field');
-   if(ret)ret.style.display=['district','division'].includes(dest)?'block':'none';
-   if(who)who.style.display=dest==='personal'?'none':'';
-   if(dest==='personal'){const r=document.getElementById('doc-recipient');if(r)r.value='';}
-   return;
+ if(e.target.matches('input[name="destination"]')&&e.target.closest('#form-doc')){setRouteDest(e.target.value);return;}
+ if(e.target.id==='doc-recipient'&&e.target.closest('#form-doc')){
+  const submit=document.getElementById('doc-submit-btn');
+  if(submit)submit.textContent=routeSubmitLabel(e.target.closest('#form-doc').dataset.dest,e.target.value);
+  return;
  }
  if(state.view==='retrieval'&&e.target.matches('input[type="checkbox"].retrieval-check')){
   const cls=e.target.classList;

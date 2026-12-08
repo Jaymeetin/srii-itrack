@@ -8,7 +8,7 @@
 (()=>{
 'use strict';
 const icon=(name)=>typeof window.ITRACK_ICON==='function'?window.ITRACK_ICON(name):'';
-window.ITRACK_RETRIEVAL_VIEW=function(state,{esc,date,label,divisionStageLabel}){
+window.ITRACK_RETRIEVAL_VIEW=function(state,{esc,date,label,divisionStageLabel,receiptBox,receiptButton}){
  const data=state.retrievalData||{};
  const mine=state.session?.user?.id;
  const all=data.available||[];
@@ -87,19 +87,27 @@ window.ITRACK_RETRIEVAL_VIEW=function(state,{esc,date,label,divisionStageLabel})
     '<button class="btn tiny danger" data-a="retrieval-discard" data-id="'+esc(v.id)+'">Discard</button>':'')+'</div></div>';
  }).join('');
  const history=[...myItems].sort((a,b)=>new Date(b.retrieved_at||0)-new Date(a.retrieved_at||0));
+ // Giving it straight to the owner: a photo of the stamped or signed receiving copy counts as received.
+ const photoRow=x=>'<div class="rt-row"><div class="rt-item-main"><strong>'+esc(x.document_label||'Document')+'</strong>'+
+  '<small>For '+esc(x.owner_name||'the owner')+' · '+meta(x)+'</small></div>'+
+  '<div class="rt-row-actions">'+(typeof receiptButton==='function'?receiptButton('division',x.item_id,x.tracking_number,x.owner_name==='Original sender'?'':x.owner_name,'tiny'):'')+'</div></div>';
+ const gaveBack=history.filter(x=>x.division_status==='received_by_sender').map(x=>x.item_id);
  const withMe=
   '<section class="panel rt-panel"><h3>Documents I am carrying for others</h3>'+
-  '<p class="note"><strong>Giving it straight to the owner?</strong> Just hand it over. The owner then presses <em>Document Received</em> on their own account, and it leaves this list.</p>'+
-  (carrying.length?'<div class="rt-list">'+carrying.map(x=>pickRow(x,'retrieval-turnover-pick',state.retrievalTurnoverPicked,
-     '<span class="tag" data-tone="warn">With me</span>')).join('')+'</div>'+
+  (carrying.length?'<h4 class="pick-group">Giving it straight to the owner?</h4>'+
+   '<p class="note">Hand it over, ask the owner to stamp or sign your receiving copy, then take a photo of it. <strong>That counts as received</strong>, so they do not need to press anything.</p>'+
+   '<div class="rt-rows">'+carrying.map(photoRow).join('')+'</div>'+
    '<div class="rt-handover"><h4>Leaving them at the District Office instead?</h4>'+
-   '<p class="note">Tick the documents above, choose who receives them at District, and prepare one turnover slip.</p>'+
+   '<p class="note">Tick the documents, choose who receives them at District, and prepare one turnover slip.</p>'+
+   '<div class="rt-list">'+carrying.map(x=>pickRow(x,'retrieval-turnover-pick',state.retrievalTurnoverPicked,
+     '<span class="tag" data-tone="warn">With me</span>')).join('')+'</div>'+
    '<div class="rt-handover-controls"><label class="retrieval-recipient">District receiving personnel'+
    '<select id="retrieval-district-recipient"><option value="">Choose recipient</option>'+
    recipients.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name||'District personnel')+' — '+esc(p.position||'')+'</option>').join('')+
    '</select></label><span id="retrieval-turnover-count" class="small muted">'+state.retrievalTurnoverPicked.size+' checked</span>'+
    '<button class="btn" id="retrieval-prepare-btn" data-a="retrieval-prepare"'+(!state.retrievalTurnoverPicked.size?' disabled':'')+'>Prepare Turnover Slip</button></div></div>':
-   empty('You are not carrying any documents for other people.'))+'</section>'+
+   empty('You are not carrying any documents for other people.'))+
+  (typeof receiptBox==='function'?receiptBox('division','retrieval-gave',gaveBack,'Proof of receipt (documents you gave back)'):'')+'</section>'+
   (turnovers.length?'<section class="panel rt-panel"><h3>District turnover slips</h3>'+
    '<p class="note">Printing does not change anything. Press Confirm Physical Handoff only after the documents are actually at District.</p>'+
    '<div class="rt-rows">'+slipRows+'</div></section>':'')+
