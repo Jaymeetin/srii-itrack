@@ -61,28 +61,12 @@ function makeShell(app){
     '</div>'+
    '</div>');
  }
- if(!app.querySelector(".mobile-bottom-nav")){
-  // Home · To do · Scan (big, in the middle) · Documents · Menu. App actions use
-  // data-a, so the app's own click handler runs them; pages use data-mobile.
-  const nav=document.createElement("nav");
-  nav.className="mobile-bottom-nav";
-  nav.setAttribute("aria-label","Primary mobile navigation");
-  const active=app.querySelector(".sidebar nav button.active")?.getAttribute("data-page")||"dashboard";
-  const has=page=>!!app.querySelector('.sidebar nav button[data-page="'+page+'"]');
-  const page=(target,label,name)=>'<button type="button" class="mobile-tab" data-mobile="navigate" data-page="'+target+'"'+
-   (active===target?' aria-current="page"':'')+'>'+icon(name)+'<span>'+label+'</span></button>';
-  const todo='<button type="button" class="mobile-tab" data-a="action-open" aria-label="To do'+(actionCount?', '+actionCount+' items':'')+'">'+
-   (window.ITRACK_ICON?.('listChecks')||icon('status'))+'<span>To do</span>'+(actionCount?'<b class="mobile-tab-badge">'+actionCount+'</b>':'')+'</button>';
-  const canScan=has("documents");   // school and District accounts; the OIC-PSDS is read only
-  const scan=canScan?'<button type="button" class="mobile-tab mobile-scan" data-a="quick-scan" aria-label="Scan papers with the camera">'+
-   '<span class="mobile-scan-circle">'+(window.ITRACK_ICON?.('camera')||'')+'</span><span>Scan</span></button>':'';
-  const fourth=has("documents")?page("documents","Documents","docs"):page("reports","Reports","reports");
-  const items=[page("dashboard","Home","home"),todo,scan,fourth,
-   '<button type="button" class="mobile-tab" data-mobile="more" aria-label="Menu" aria-expanded="false">'+icon("more")+'<span>Menu</span></button>'].filter(Boolean);
-  nav.style.gridTemplateColumns="repeat("+items.length+",minmax(0,1fr))";
-  nav.innerHTML=items.join("");
-  app.appendChild(nav);
- }
+ // No bottom bar: the start screen has the big buttons, "All options" and the
+ // menu (avatar) reach everything else, and Home in the header goes back.
+ const atStart=!!app.querySelector(".home-wrap:not(.is-all)");
+ const right=head.querySelector(".mobile-header-right");
+ if(right&&!atStart&&!right.querySelector(".mobile-home"))
+  right.insertAdjacentHTML("afterbegin",'<button type="button" class="mobile-home" data-a="phone-home" aria-label="Home">'+icon("home")+'<span>Home</span></button>');
  const content=app.querySelector(".content");
  if(content){
   content.dataset.view=app.querySelector(".sidebar nav button.active")?.getAttribute("data-page")||"dashboard";
@@ -130,7 +114,8 @@ function openMore(){
    plain('templates','Checklists & Templates','What to submit for claims, blank forms'),
    plain('verification','Check submissions','Verify what schools sent')
   ])+
-  section("PAPERS",[
+  section("DOCUMENTS",[
+   plain('documents','My documents','What you created, sent or received'),
    plain('district','Send papers to the District','Prepare the slip, then hand them over'),
    plain('division','Send papers to the Division','Endorsement and transmittal'),
    plain('retrieval','Pick up papers from the Division','And hand them to their owners')

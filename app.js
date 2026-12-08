@@ -1607,47 +1607,29 @@ function dashboardPage(){
   (admin?'<span class="home-maint">'+ico('wrench')+'Maintenance: '+(state.maintenance.enabled?'<strong>ON</strong>':'off')+
    ' <button type="button" class="link-button" data-a="maintenance-toggle">'+(state.maintenance.enabled?'Turn off':'Turn on')+'</button></span>':'')+
   '</nav>';
- // ---- Phone: a short "Today" screen with the four things people do most.
- // The full Home (counters, charts, notifications) stays for computers.
- const tile=(action,icon,title,hint,extra='')=>'<button type="button" class="pt-tile" data-a="'+action+'"'+extra+'>'+
-  '<span class="pt-tile-icon" aria-hidden="true">'+ico(icon)+'</span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></button>';
- const tiles=oversight?
-  tile('nav','barChart','District reports','How schools are doing',' data-page="reports"')+tile('nav','chart','Submission status','Per announcement',' data-page="monitoring"')+
-  tile('nav','megaphone','Announcements','What schools must send',' data-page="announcements"')+tile('nav','folder','Checklists','Claims and forms',' data-page="templates"'):
-  admin?
-  tile('home-new-announcement','plus','New announcement','Ask schools to submit')+tile('nav','clipboardCheck','Check submissions','What schools sent',' data-page="verification"')+
-  tile('quick-scan','camera','Scan papers','Photos become one PDF')+tile('find-document','search','Find a document','Where is it now?'):
-  tile('choice-announcement','megaphone','Submit a requirement','What the District asked for')+tile('send','send','Route a document','Letters, requests, forms')+
-  tile('quick-scan','camera','Scan papers','Photos become one PDF')+tile('find-document','search','Find a document','Where is it now?');
- const phoneTodo=(state.actionItems||[]).slice(0,3).map((item,i)=>
-  '<button type="button" class="home-row home-task" data-a="action-go" data-index="'+i+'">'+
-  '<span class="home-task-icon" aria-hidden="true">'+ico(pageIcon[item.page]||'listChecks')+'</span>'+
-  '<span class="home-row-main"><strong>'+esc(item.title)+'</strong><small>'+esc(item.detail)+'</small></span>'+
-  ((item.count||1)>1?'<span class="home-count">'+esc(item.count)+'</span>':'')+
-  '<span class="home-row-arrow" aria-hidden="true">'+ico('chevronRight')+'</span></button>').join('');
- const phoneDue=openList.filter(a=>admin||oversight||!['Submitted','Late'].includes(a.homeStatus)).slice(0,3).map(rowFor).join('');
+ // ---- Phone: a start screen with only 2 big buttons and "All options".
+ // "All options" shows the full Home as before (and a button for every page).
+ const big=(action,icon,title,extra='')=>'<button type="button" class="ps-big" data-a="'+action+'"'+extra+'>'+
+  '<span class="ps-big-icon" aria-hidden="true">'+ico(icon)+'</span><span>'+esc(title)+'</span></button>';
+ const bigButtons=oversight?big('nav','barChart','District reports',' data-page="reports"')+big('nav','chart','Submission status',' data-page="monitoring"'):
+  admin?big('home-new-announcement','plus','New announcement')+big('nav','clipboardCheck','Check submissions',' data-page="verification"'):
+  big('phone-submit','megaphone','Submit a requirement')+big('send','send','Route a document');
  const firstName=String(name).replace(/^(dr|mr|mrs|ms)\.?\s+/i,'').split(/\s+/)[0]||name;
- const phoneSummary=!admin&&!oversight&&mine.length?'<button type="button" class="pt-summary" data-a="nav" data-page="announcements">'+
-  '<span><strong>'+(submitted+late)+' of '+mine.length+'</strong> requirements sent'+(late?' · '+late+' late':'')+(pending?' · '+pending+' to go':'')+'</span>'+ico('chevronRight')+'</button>':'';
- const phone='<div class="phone-today phone-only">'+
-  '<div class="pt-hello"><strong>Hi, '+esc(firstName)+'</strong><span>'+esc(oversight?'OIC-PSDS · read only':admin?'District Administrator':school)+'</span></div>'+
-  '<div class="pt-tiles">'+tiles+'</div>'+thanks+
-  '<section class="pt-section"><div class="pt-head"><h2>Needs you now'+(todoTotal?' <span class="home-badge">'+todoTotal+'</span>':'')+'</h2>'+
-   ((state.actionItems||[]).length>3?'<button type="button" class="link-button" data-a="action-open">See all</button>':'')+'</div>'+
-   (phoneTodo?'<div class="home-list">'+phoneTodo+'</div>':'<p class="pt-clear">'+ico('checkCircle')+'<span>All caught up. Nothing needs you right now.</span></p>')+'</section>'+
-  '<section class="pt-section"><div class="pt-head"><h2>'+(admin||oversight?'Open announcements':'Due soon')+'</h2>'+
-   '<button type="button" class="link-button" data-a="nav" data-page="announcements">See all</button></div>'+
-   (phoneDue?'<div class="home-list">'+phoneDue+'</div>':'<p class="pt-clear">'+ico('checkCircle')+'<span>'+(admin||oversight?'No open announcements.':'Nothing due right now. Thank you!')+'</span></p>')+'</section>'+
-  phoneSummary+'</div>';
+ const phoneStart='<div class="phone-start phone-only">'+
+  '<p class="ps-hello">Hi, '+esc(firstName)+'</p>'+
+  '<div class="ps-buttons">'+bigButtons+'</div>'+
+  '<button type="button" class="ps-all" data-a="phone-all">All options'+(todoTotal?'<b class="ps-count" aria-label="'+todoTotal+' to do">'+todoTotal+'</b>':'')+ico('chevronRight')+'</button></div>';
+ const phoneAllBar='<div class="phone-all-bar phone-only"><button type="button" class="btn alt" data-a="phone-home">'+ico('chevronLeft')+'Back</button>'+
+  '<strong>All options</strong><button type="button" class="btn alt" data-mobile="more">'+ico('listChecks')+'All pages</button></div>';
  return (admin&&state.maintenance.enabled?'<div class="notice warn home-maint-on"><strong>Maintenance mode is ON.</strong> Regular users cannot use the app until you turn it off. '+
    '<button type="button" class="btn tiny" data-a="maintenance-toggle">Turn off maintenance</button></div>':'')+
-  phone+'<div class="desk-only">'+
+  '<div class="home-wrap'+(state.phoneAll?' is-all':'')+'">'+phoneStart+phoneAllBar+'<div class="desk-only">'+
   '<section class="home-hello"><div><div class="eyebrow">'+esc(todayText)+'</div><h1>Welcome back, '+esc(name)+'</h1>'+
   '<p class="v2-role">'+esc(oversight?"OIC-PSDS · District Oversight (Read Only)":admin?"District Administrator":school)+'</p></div>'+primary+'</section>'+
   '<div class="v2-metrics">'+metricHtml+'</div>'+
   '<div class="home-grid"><div class="home-main">'+thanks+todoPanel+deadlinePanel+'</div>'+
   '<div class="home-side">'+chartPanel+(!oversight?documentNotificationPanel():'')+'</div></div>'+
-  footer+'</div>';
+  footer+'</div></div>';
 }
 function uploadFileButtons(f){
  if(f?.storage_status==='archived')return '<span class="small muted">Archived</span>';
@@ -2496,6 +2478,14 @@ function divisionPage(){
      '</div>'+
      (sub?'<button type="button" class="link-button" data-a="letter-fill-bearer">Fill in '+esc(sub.name)+'</button>':'')+
     '</fieldset>'+
+    (activeItems.length?'<fieldset class="letter-names letter-doc-names"><legend>Document names on the letters</legend>'+
+     '<p class="small muted">Change how each document is named on the endorsement and the transmittal. Clear a box to use the original name.</p>'+
+     activeItems.map(i=>{
+      const origin=state.schools.find(x=>x.id===i.school_id)?.name||'',original=origin?origin+' — '+i.document_label:i.document_label;
+      const current=Object.prototype.hasOwnProperty.call(pe,'item:'+i.id)?letterText(pe['item:'+i.id]):original;
+      return '<div class="field"><label for="letter-doc-'+esc(i.id)+'">'+esc(i.tracking_number||'Document')+'</label>'+
+       '<input id="letter-doc-'+esc(i.id)+'" class="letter-doc-name" data-id="'+esc(i.id)+'" data-default="'+esc(original)+'" maxlength="300" value="'+esc(current)+'"></div>';
+     }).join('')+'</fieldset>':'')+
     foot(back(1),'<button class="btn" data-a="division-print"'+(!has?' disabled':'')+'>'+ico('file')+'Edit and print the letters</button>')+
     '<details class="rt-more rt-more-block"><summary>More print options</summary>'+
     '<div class="field"><label for="division-print-kind">Print only one form</label><select id="division-print-kind"><option value="both" selected>Both (default)</option><option value="endorsement">Endorsement only</option><option value="transmittal">Transmittal only</option></select></div>'+
@@ -2799,7 +2789,19 @@ async function addRouteFiles(files,type=''){
 }
 function modalHtml(){
  const m=state.modal;let title='',body='',footer='';
- if(m==='scan-choice'){
+ if(m==='submit-pick'){
+  title='Which requirement?';
+  const sent=new Set((state.schoolSubmissions||[]).map(x=>x.assignment_id));
+  const due=(state.schoolAssignments||[]).map(x=>({x,ann:state.announcements.find(a=>a.id===x.announcement_id)}))
+   .filter(({x,ann})=>ann&&ann.status==='open'&&!sent.has(x.id))
+   .sort((p,q)=>new Date(p.ann.deadline_at||8.64e15)-new Date(q.ann.deadline_at||8.64e15));
+  const row=(attrs,head,sub)=>'<button type="button" class="scan-choice" '+attrs+'><span class="scan-choice-icon" aria-hidden="true">'+ico('megaphone')+'</span>'+
+   '<span><strong>'+esc(head)+'</strong><small>'+esc(sub)+'</small></span>'+ico('chevronRight')+'</button>';
+  body='<div class="scan-choice-list">'+
+   due.map(({x,ann})=>row('data-a="announcement-submit" data-id="'+esc(x.id)+'"',ann.title,'Due '+short(ann.deadline_at))).join('')+
+   row('data-a="choice-announcement"',due.length?'Another requirement':'See all requirements','Already sent, or not listed here')+'</div>';
+  footer='<button type="button" class="btn alt" data-a="close">Cancel</button>';
+ }else if(m==='scan-choice'){
   title='What are these papers for?';
   const sent=new Set((state.schoolSubmissions||[]).map(x=>x.assignment_id));
   const school=!yesAdmin()&&!isOic();
@@ -3752,11 +3754,21 @@ async function click(e){
    // Letter wording: saved changes plus the names typed above (blank stays blank).
    const base=Object.fromEntries(Object.entries(t.print_edits||{}).filter(([k])=>!(signerChanged&&k.startsWith('end.sig.'))));
    base['bearer.name']=esc(bearer.name);base['bearer.position']=esc(bearer.position);base['bearer.school']=esc(bearer.school);
+   // Document names typed in the list (an empty box or the original name means no change).
+   document.querySelectorAll('.letter-doc-name').forEach(input=>{
+    const key='item:'+input.dataset.id,value=input.value.trim();
+    if(!value||value===input.dataset.default)delete base[key];else base[key]=esc(value);
+   });
    let qrImage='';if(window.QRCode){const div=document.createElement('div');div.style.cssText='position:absolute;left:-9999px';document.body.append(div);try{new QRCode(div,{text:location.origin+location.pathname+'?view=division&transmittal='+encodeURIComponent(t.id),width:160,height:160,correctLevel:QRCode.CorrectLevel.M});qrImage=div.querySelector('canvas')?.toDataURL('image/png')||'';}finally{div.remove();}}const kind=document.getElementById('division-print-kind')?.value||'both';if(!window.ITRACK_PRINT?.render)throw Error('Official print templates are not loaded. Refresh SRII i-TRACK.');
    const letterItems=state.divisionData.items.filter(i=>i.transmittal_id===t.id),build=(e,editable)=>window.ITRACK_PRINT.render(t,letterItems,kind,state.divisionData.people||[],state.schools,{edits:e,editable});
    const html=build(base,false);
    if(a==='division-print'&&window.ITRACK_PRINT.editLetters){
     const me=state.profile.id,canSave=t.prepared_by===me||t.assigned_submitter===me||yesAdmin();
+    // Keep the names right away, even if the editor is closed without printing.
+    if(canSave&&JSON.stringify(base)!==JSON.stringify(t.print_edits||{})){
+     const kept=await db.rpc('i_track_save_transmittal_print_edits',{p_transmittal:t.id,p_edits:base});
+     if(!kept.error)t.print_edits={...base};
+    }
     window.ITRACK_PRINT.editLetters({build,base,canSave,title:'Check and edit the letters · '+t.transmittal_number,
      onSave:async e=>{const {error}=await db.rpc('i_track_save_transmittal_print_edits',{p_transmittal:t.id,p_edits:e});if(error)throw error;t.print_edits=e;},
      onPrint:async(e,w)=>{
@@ -4115,6 +4127,18 @@ async function click(e){
     }catch(e2){err(e2);}
    }});
    return;
+  }
+  if(a==='phone-submit'){
+   const sent=new Set((state.schoolSubmissions||[]).map(x=>x.assignment_id));
+   const due=(state.schoolAssignments||[]).filter(x=>!sent.has(x.id)&&state.announcements.find(n=>n.id===x.announcement_id)?.status==='open');
+   if(!due.length){state.modal=null;rememberView('announcements');state.connectedFilter='';await load();return;}
+   state.modal='submit-pick';show();return;
+  }
+  if(a==='phone-all'){state.phoneAll=true;show();window.scrollTo(0,0);return;}
+  if(a==='phone-home'){
+   state.phoneAll=false;state.modal=null;
+   if(state.view!=='dashboard'){rememberView('dashboard');await load();}else show();
+   window.scrollTo(0,0);return;
   }
   if(a==='find-document'){
    rememberView('documents');state.connectedFilter='';await load();
