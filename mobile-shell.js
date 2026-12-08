@@ -116,6 +116,9 @@ function openMore(){
   ])+
   section("DOCUMENTS",[
    plain('documents','My documents','What you created, sent or received'),
+   available('documents')?'<button type="button" class="mobile-menu-button" data-mobile="scan">'+
+    '<span class="mobile-menu-label">'+icon('qr')+'<span>Scan a QR code<span class="mobile-menu-sub">Open the document or transmittal on a paper</span></span></span>'+
+    '<small aria-hidden="true">'+icon('chevron')+'</small></button>':'',
    plain('district','Send papers to the District','Prepare the slip, then hand them over'),
    plain('division','Send papers to the Division','Endorsement and transmittal'),
    plain('retrieval','Pick up papers from the Division','And hand them to their owners')
@@ -160,6 +163,7 @@ function handle(e){
   if(href==="./upload-test.html")window.location.href=href;
   return;
  }
+ if(action==="scan"){if(typeof window.ITRACK_SCAN_QR==="function")window.ITRACK_SCAN_QR();return;}
  if(action==="navigate"){
   const original=page?root.querySelector('.sidebar nav button[data-page="'+page+'"]'):null;
   original?.click();

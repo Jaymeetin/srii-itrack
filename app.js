@@ -40,6 +40,7 @@ const db=window.supabase?.createClient(C.url,C.publishableKey,{auth:{persistSess
 // Multiple clients refreshing the same mobile session can reset upload forms.
 window.ITRACK_DB=db;
 if(importedQueueTicket)localStorage.setItem('srii-registration-queue-ticket',importedQueueTicket);
+const DOC_COLUMNS='id,tracking_number,subject,document_type,status,destination,return_required,completion_kind,rightful_owner_id,notes,created_by,origin_school_id,created_at';
 const knownViews=new Set(['dashboard','announcements','templates','notifications','monitoring','documents','reports','school-files','verification','approvals','archive','division','retrieval','district','document-types','settings','system-recovery','system-updates','feedback','feedback-admin','document-control']);
 // The manifest launches at ./ (Home). Navigation keeps the page in the URL,
 // so a real refresh returns to that page without persistent cross-launch state.
@@ -167,7 +168,7 @@ async function sync(){
   if(!isMain()&&state.view==='document-control')rememberView('dashboard');
   if(yesAdmin()&&['settings','feedback'].includes(state.view))rememberView('dashboard');
   if(!districtOversight()&&['reports','system-recovery'].includes(state.view))rememberView('dashboard');
-  if(active())await load();else show();
+  if(active()){await load();await openLinkedCode();}else show();
  }catch(e){state.issue=e.message;show();}
 }
 // Read-only action inbox: link each user only to tasks their current account can act on.
@@ -338,7 +339,7 @@ async function load(){
     state.announcements=(result.data||[]).filter(a=>!a.archived_at);if(!state.selectedId||!state.announcements.some(x=>x.id===state.selectedId))state.selectedId=state.announcements.find(x=>x.status!=='draft')?.id||'';})());
   }
   if(!isOic()&&['dashboard','documents','division','notifications'].includes(state.view)){
-   tasks.push((async()=>{const {data,error}=await db.from('documents').select('id,tracking_number,subject,document_type,status,destination,return_required,completion_kind,rightful_owner_id,notes,created_by,origin_school_id,created_at').is('admin_removed_at',null).order('created_at',{ascending:false}).limit(200);if(error)throw error;state.docs=data||[];if(state.view==='documents')await Promise.all([loadDocumentAttachments(),loadRoutingHistory(),loadDocumentTypes(),loadSchoolSubmissionDocuments(),loadCompliances()]);
+   tasks.push((async()=>{const {data,error}=await db.from('documents').select(DOC_COLUMNS).is('admin_removed_at',null).order('created_at',{ascending:false}).limit(200);if(error)throw error;state.docs=data||[];if(state.view==='documents')await Promise.all([loadDocumentAttachments(),loadRoutingHistory(),loadDocumentTypes(),loadSchoolSubmissionDocuments(),loadCompliances()]);
     else if(state.view==='dashboard')await loadRoutingHistory();
     await Promise.all([loadDocumentDivisionStatuses(),loadDocumentDistrictStatuses()]);})());
   }
@@ -1618,6 +1619,7 @@ function dashboardPage(){
  const phoneStart='<div class="phone-start phone-only">'+
   '<p class="ps-hello">Hi, '+esc(firstName)+'</p>'+
   '<div class="ps-buttons">'+bigButtons+'</div>'+
+  (!oversight?'<button type="button" class="ps-scan" data-a="scan-qr">'+ico('qr')+'<span><strong>Scan a QR code</strong><small>Open the document or transmittal on a paper</small></span></button>':'')+
   '<button type="button" class="ps-all" data-a="phone-all">All options'+(todoTotal?'<b class="ps-count" aria-label="'+todoTotal+' to do">'+todoTotal+'</b>':'')+ico('chevronRight')+'</button></div>';
  const phoneAllBar='<div class="phone-all-bar phone-only"><button type="button" class="btn alt" data-a="phone-home">'+ico('chevronLeft')+'Back</button>'+
   '<strong>All options</strong><button type="button" class="btn alt" data-mobile="more">'+ico('listChecks')+'All pages</button></div>';
@@ -2278,7 +2280,8 @@ function documentPage(){
  const rows=[...routed,...schoolRows,...fileless].sort((a,b)=>new Date(b.when)-new Date(a.when)).map(r=>r.markup);
  return '<div class="sectionhead"><div><div class="eyebrow">Routing, files and school submissions</div><h1>My Documents</h1>'+
   '<p class="sub">One document per line. Tap a tracking number or school submission to see its files, uploader, and history.</p></div>'+
-  '<button class="btn" data-a="send">+ Route Document</button></div>'+
+  '<div class="sectionhead-actions"><button type="button" class="btn alt" data-a="scan-qr">'+ico('qr')+'Scan QR</button>'+
+  '<button class="btn" data-a="send">+ Route Document</button></div></div>'+
   '<div class="panel compact-doc-panel"><h3>Documents and School Submissions</h3>'+
   '<div class="field"><label for="document-search">Search documents</label><input id="document-search" type="search" placeholder="Tracking number, document name or school" autocomplete="off"></div>'+
   '<div class="document-filter-row"><div class="field"><label for="document-status-filter">Document status</label>'+
@@ -3042,7 +3045,8 @@ function modalHtml(){
   const canApprove=awaitingDecision;
   const canChangePending=!!last&&last.from_user_id===state.session.user.id&&last.route_status==='awaiting_ack'&&!last.acknowledged_at&&!last.processed_at;
   const canForwardSaved=d.status==='in_school'&&d.created_by===state.session.user.id;
-  body='<h3>'+esc(d.subject)+'</h3><p class="sub">'+esc(d.document_type)+' · Created '+esc(date(d.created_at))+'</p>'+
+  body='<h3>'+esc(d.subject)+'</h3><div class="detail-sub-row"><p class="sub">'+esc(d.document_type)+' · Created '+esc(date(d.created_at))+'</p>'+
+   (window.ITRACK_QR?'<button type="button" class="btn alt tiny" data-a="doc-qr">'+ico('qr')+'QR code</button>':'')+'</div>'+
    '<section class="routing-current-panel"><h3>Current Whereabouts / Responsible Handler</h3>'+routingOverview(d)+'</section>'+
    (canChangePending&&window.ITRACK_PROOF?'<section class="receipt-ask"><span class="receipt-ask-icon" aria-hidden="true">'+ico('camera')+'</span>'+
     '<div><strong>No need to wait for '+esc(last.recipient_name||'the receiver')+' to tap Acknowledge</strong>'+
@@ -3121,6 +3125,79 @@ async function openDetail(id){
  state.detailReceipts=receipts?.error?[]:await signProofs(receipts?.data||[],RECEIPT_BUCKET).catch(()=>[]);
  state.detail=d;state.routes=routes.data||[];state.approvals=approvals.data||[];state.divisionHistory=division.data||[];state.districtHistory=district.data||[];
  await loadRecipients();state.modal='detail';show();
+}
+/* ---- QR codes ----
+   A printed QR holds only a link with a number (?t=SRII-2026-01188). Opening it,
+   or scanning it with Scan QR, finds that number among what this account may
+   see: a document opens its details (with Acknowledge or the stamped-copy photo
+   when it is the person's turn), a transmittal opens its page. Nothing is
+   changed by scanning. */
+function startScan(){
+ if(!window.ITRACK_QR)throw Error('The QR scanner did not load. Refresh i-TRACK.');
+ window.ITRACK_QR.scan({onCode:p=>openScanned(p).catch(err)});
+}
+window.ITRACK_SCAN_QR=()=>{try{startScan();}catch(e){err(e);}};
+const sameCode=(a,b)=>String(a||'').trim().toUpperCase()===String(b||'').trim().toUpperCase();
+async function openLinkedCode(){
+ const url=new URL(location.href),raw=url.searchParams.get('t');
+ if(!raw)return;
+ url.searchParams.delete('t');history.replaceState(null,'',url);
+ const parsed=window.ITRACK_QR?.parse(raw)||{code:String(raw).trim().toUpperCase()};
+ await openScanned(parsed).catch(err);
+}
+function searchDocuments(code){
+ const box=document.getElementById('document-search');
+ if(!box)return;
+ box.value=code;box.dispatchEvent(new Event('input',{bubbles:true}));
+ box.scrollIntoView({block:'center'});
+}
+async function openScanned(p){
+ if(!p)return;
+ if(!state.session||!active()){pop('Sign in first, then scan the QR again.',true);return;}
+ if(isOic()){pop('QR codes open documents and transmittals for school and District accounts.',true);return;}
+ state.modal=null;state.phoneAll=false;
+ const top=()=>window.scrollTo(0,0);
+ if(p.transmittalId){
+  state.divisionSelected=p.transmittalId;rememberView('division');await load();top();
+  if(!(state.divisionData?.transmittals||[]).some(t=>t.id===p.transmittalId))pop('That Division transmittal is not open to your account.',true);
+  return;
+ }
+ const code=String(p.code||'').trim().toUpperCase();
+ if(!code)return;
+ if(/^SRII-TR-/.test(code)){
+  rememberView('division');await load();top();
+  const t=(state.divisionData?.transmittals||[]).find(x=>sameCode(x.transmittal_number,code));
+  if(t){state.divisionSelected=t.id;show();pop('Opened Division transmittal '+code+'.');}
+  else pop('Division transmittal '+code+' is not open to your account.',true);
+  return;
+ }
+ if(/^SRII-DT-/.test(code)){
+  rememberView('district');await load();top();
+  const t=(state.districtData?.transmittals||[]).find(x=>sameCode(x.number||x.transmittal_number,code));
+  if(t){state.districtSelected=t.id;state.districtNew=false;state.districtSubmitKey=null;show();pop('Opened District transmittal '+code+'.');}
+  else pop('District transmittal '+code+' is not open to your account.',true);
+  return;
+ }
+ if(/^SRII-(TOV|RET)-/.test(code)){
+  rememberView('retrieval');await load();top();
+  pop('Opened Division retrieval. '+code+' is listed here.');
+  return;
+ }
+ // A document: the list already loaded first, else ask the database, which
+ // only answers with documents this account may see.
+ let d=state.docs.find(x=>sameCode(x.tracking_number,code));
+ if(!d&&!/^SRII-SUB-/.test(code)){
+  const {data,error}=await db.from('documents').select(DOC_COLUMNS).eq('tracking_number',code).is('admin_removed_at',null).limit(1);
+  if(error)throw error;
+  d=data&&data[0];
+  if(d)state.docs=[d,...state.docs.filter(x=>x.id!==d.id)];
+ }
+ if(d){await openDetail(d.id);return;}
+ // A school submission (or a number not found): the documents list, searched for it.
+ rememberView('documents');state.connectedFilter='';await load();
+ setTimeout(()=>searchDocuments(code),60);
+ if(/^SRII-SUB-/.test(code))pop('School submission '+code+'. Tap it in the list to open it.');
+ else pop('No document '+code+' is open to your account. Check the number, or ask the sender.',true);
 }
 async function executeRetrievalAction(action,args,message){
  state.busy=true;
@@ -3476,7 +3553,8 @@ async function click(e){
    const list=(state.retrievalData.turnover_items||[]).filter(x=>x.turnover_id===turnover.id);
    if(!list.length)throw Error('No documents on this turnover slip.');
    if(!window.ITRACK_PRINT?.renderRetrievalSlip)throw Error('Retrieval print template not loaded. Refresh the app.');
-   const html=window.ITRACK_PRINT.renderRetrievalSlip(turnover,list);
+   const turnoverNo=turnover.number||turnover.turnover_number||'';
+   const html=window.ITRACK_PRINT.renderRetrievalSlip(turnover,list,{qr:turnoverNo?window.ITRACK_QR?.forCode(turnoverNo,360)||'':'',qrCode:turnoverNo});
    const win=window.open('','_blank');
    if(!win)throw Error('Allow popups to print the turnover slip.');
    win.document.write(html);win.document.close();
@@ -3595,7 +3673,7 @@ async function click(e){
    const docs=(state.districtData.items||[]).filter(x=>x.transmittal_id===trans.id&&x.item_status!=='cancelled');
    if(!docs.length)throw Error('No active documents on the slip.');
    if(!window.ITRACK_DISTRICT_PRINT?.render)throw Error('District printable form not loaded. Refresh.');
-   const html=window.ITRACK_DISTRICT_PRINT.render(trans,docs);
+   const html=window.ITRACK_DISTRICT_PRINT.render(trans,docs,{qr:window.ITRACK_QR?.forCode(trans.number||trans.transmittal_number,360)||''});
    const win=window.open('','_blank');if(!win)throw Error('Allow popups to print your transmittal.');
    win.document.write(html);win.document.close();
    await Promise.all([...win.document.images].map(img=>img.complete?Promise.resolve():new Promise(resolve=>{
@@ -3905,8 +3983,8 @@ async function click(e){
     const key='item:'+input.dataset.id,value=input.value.trim();
     if(!value||value===input.dataset.default)delete base[key];else base[key]=esc(value);
    });
-   let qrImage='';if(window.QRCode){const div=document.createElement('div');div.style.cssText='position:absolute;left:-9999px';document.body.append(div);try{new QRCode(div,{text:location.origin+location.pathname+'?view=division&transmittal='+encodeURIComponent(t.id),width:160,height:160,correctLevel:QRCode.CorrectLevel.M});qrImage=div.querySelector('canvas')?.toDataURL('image/png')||'';}finally{div.remove();}}const kind=document.getElementById('division-print-kind')?.value||'both';if(!window.ITRACK_PRINT?.render)throw Error('Official print templates are not loaded. Refresh SRII i-TRACK.');
-   const letterItems=state.divisionData.items.filter(i=>i.transmittal_id===t.id),build=(e,editable)=>window.ITRACK_PRINT.render(t,letterItems,kind,state.divisionData.people||[],state.schools,{edits:e,editable});
+   const qrImage=window.ITRACK_QR?.forCode(t.transmittal_number,360)||'';const kind=document.getElementById('division-print-kind')?.value||'both';if(!window.ITRACK_PRINT?.render)throw Error('Official print templates are not loaded. Refresh SRII i-TRACK.');
+   const letterItems=state.divisionData.items.filter(i=>i.transmittal_id===t.id),build=(e,editable)=>window.ITRACK_PRINT.render(t,letterItems,kind,state.divisionData.people||[],state.schools,{edits:e,editable,qr:qrImage,qrCode:t.transmittal_number});
    const html=build(base,false);
    if(a==='division-print'&&window.ITRACK_PRINT.editLetters){
     const me=state.profile.id,canSave=t.prepared_by===me||t.assigned_submitter===me||yesAdmin();
@@ -4281,6 +4359,13 @@ async function click(e){
    state.modal='submit-pick';show();return;
   }
   if(a==='phone-all'){state.phoneAll=true;show();window.scrollTo(0,0);return;}
+  if(a==='scan-qr'){startScan();return;}
+  if(a==='doc-qr'){
+   const d=state.detail;if(!d||!window.ITRACK_QR)return;
+   const school=state.schools.find(x=>x.id===d.origin_school_id)?.name;
+   window.ITRACK_QR.show({code:d.tracking_number,title:d.subject,lines:[[d.document_type,school].filter(Boolean).join(' · '),'Created '+date(d.created_at)]});
+   return;
+  }
   if(a==='phone-home'){
    state.phoneAll=false;state.modal=null;
    if(state.view!=='dashboard'){rememberView('dashboard');await load();}else show();

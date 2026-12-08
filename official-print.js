@@ -101,6 +101,18 @@ function footer(kind){
   '<img class="sample-foot-graphic" src="'+url+'" alt="Original '+(isEnd?'Bugo District':'Schools Division of Antique')+' footer from Word sample"></div>';
 }
 const BLANK=n=>'_'.repeat(n);
+/* A small QR in a free bottom corner of each sheet. It holds only a link with
+   the transmittal or turnover number; scanning it in i-TRACK opens that page. */
+const QR_CSS=`
+.qr-mark{position:absolute;bottom:27mm;width:24mm;text-align:center;font:5.8pt Arial,Helvetica,sans-serif;color:#333;line-height:1.2}
+.qr-mark.qr-right{right:0}.qr-mark.qr-left{left:0}
+.qr-mark img{display:block;width:17mm;height:17mm;margin:0 auto .8mm;image-rendering:pixelated}
+.qr-mark span{display:block;white-space:nowrap}
+@media screen{.qr-mark{bottom:39mm}.qr-mark.qr-right{right:16mm}.qr-mark.qr-left{left:16mm}}
+`;
+const qrMark=(opts,side='right')=>opts&&opts.qr&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(opts.qr)?
+ '<div class="qr-mark qr-'+side+'"><img src="'+opts.qr+'" alt="QR code to open this in SRII i-TRACK"><span>Scan in i-TRACK</span>'+
+ (opts.qrCode?'<span>'+esc(opts.qrCode)+'</span>':'')+'</div>':'';
 const slug=x=>String(x).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'x';
 // Saved letter changes are rebuilt from plain text plus bold, italic, underline
 // and line breaks only, so nothing else can ever reach the printout.
@@ -173,10 +185,10 @@ function render(t,items,kind,people=[],schools=[],opts={}){
     '<h2>'+E('tr.title','Transmittal of Documents for Submission to the Division Office')+'</h2>'+
     E('tr.intro','This is to certify that I personally checked the documents coming from our school/district for submission to the Division Office. This ensures that the undersigned did the document checking/examination in terms of completeness and accuracy, utilization of SDO prescribed templates/forms, and schedule of submission of documents, to wit:','p','intro')+
     E('tr.listhead','LIST OF DOCUMENTS FOR SUBMISSION:','div','list-heading');
-   pages.push('<section class="sheet">'+header(type)+content+body+signature+footer(type)+'</section>');
+   pages.push('<section class="sheet">'+header(type)+content+body+signature+qrMark(opts)+footer(type)+'</section>');
   });
  }
- return '<!doctype html><html><head><meta charset="utf-8"><title>Official Forms — SRII i-TRACK</title>'+printFonts+'<style>'+CSS+(editable?EDIT_CSS:'')+'</style></head><body>'+pages.join('')+'</body></html>';
+ return '<!doctype html><html><head><meta charset="utf-8"><title>Official Forms — SRII i-TRACK</title>'+printFonts+'<style>'+CSS+QR_CSS+(editable?EDIT_CSS:'')+'</style></head><body>'+pages.join('')+'</body></html>';
 }
 /* Letter editor: the letters in a frame where every marked piece of text can be
    changed. The same piece shown twice (a document name in both letters, the
@@ -294,7 +306,7 @@ const RETRIEVAL_CSS=`
 .rslip-pages{font-size:7.5pt;color:#666;text-align:center;position:absolute;right:0;bottom:20mm}
 @media screen{.rslip-retriever{left:50%;transform:translateX(-50%)}.rslip-pages{right:16mm;bottom:32mm}}
 `;
-function renderRetrievalSlip(turnover,items){
+function renderRetrievalSlip(turnover,items,opts={}){
  if(!turnover||!Array.isArray(items)||!items.length)throw Error('A turnover slip needs at least one document.');
  const picked=items.filter(i=>i.division_status!=='cancelled');
  if(!picked.length)throw Error('No active documents are on this turnover slip.');
@@ -321,10 +333,10 @@ function renderRetrievalSlip(turnover,items){
    '<table class="rslip-list"><thead><tr><th>DOCUMENT / TRACKING ID / SUBMITTING AO</th>'+
    '<th>RECEIVER\'S SIGNATURE</th></tr></thead><tbody>'+docRows+'</tbody></table>'+
    retriever+(totalPages>1?'<div class="rslip-pages">Page '+pageIndex+' of '+totalPages+'</div>':'')+
-   footer('transmittal')+'</section>');
+   qrMark(opts,'left')+footer('transmittal')+'</section>');
  }
  return '<!doctype html><html><head><meta charset="utf-8"><title>District Document Turnover and Release Slip</title>'+
-  printFonts+'<style>'+CSS+RETRIEVAL_CSS+'</style></head><body>'+pages.join('')+'</body></html>';
+  printFonts+'<style>'+CSS+RETRIEVAL_CSS+QR_CSS+'</style></head><body>'+pages.join('')+'</body></html>';
 }
 // Optional historical Division pickup slip: printing does not call any database action.
 /* Compact physical-retrieval acknowledgment. */

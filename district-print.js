@@ -33,9 +33,12 @@ th:last-child,td:last-child{width:31%;text-align:center}
 .footer{position:absolute;left:0;right:0;bottom:0;border-top:1px solid #444;padding-top:6px;min-height:13mm;font-size:8pt;line-height:1.3}
 .footer strong{font-weight:700}
 .page{position:absolute;right:0;bottom:17mm;color:#666;font-size:7.2pt}
-@media screen{body{background:#e5e5e5;padding:15px}.sheet{width:210mm;height:297mm;background:white;margin:0 auto 20px;padding:12mm 16mm;box-shadow:0 3px 18px #0002}.signer{left:28%;right:28%;bottom:34mm}.footer{left:16mm;right:16mm;bottom:12mm}.page{right:16mm;bottom:29mm}}
+.qr-mark{position:absolute;left:0;bottom:16mm;width:24mm;text-align:center;font:5.8pt Arial,Helvetica,sans-serif;color:#333;line-height:1.2}
+.qr-mark img{display:block;width:17mm;height:17mm;margin:0 auto .8mm;image-rendering:pixelated}
+.qr-mark span{display:block;white-space:nowrap}
+@media screen{body{background:#e5e5e5;padding:15px}.sheet{width:210mm;height:297mm;background:white;margin:0 auto 20px;padding:12mm 16mm;box-shadow:0 3px 18px #0002}.signer{left:28%;right:28%;bottom:34mm}.footer{left:16mm;right:16mm;bottom:12mm}.page{right:16mm;bottom:29mm}.qr-mark{left:16mm;bottom:28mm}}
 `;
-function renderDistrict(t,items){
+function renderDistrict(t,items,opts={}){
  if(!t||!Array.isArray(items))throw Error('Invalid District transmittal');
  const selected=items.filter(i=>i.item_status!=='cancelled');
  if(!selected.length)throw Error('District transmittal has no active documents');
@@ -55,6 +58,9 @@ function renderDistrict(t,items){
    '<strong>'+esc(t.signer_name||'Registered User')+'</strong>'+
    '<div>'+esc(t.signer_position||'School Personnel')+'</div>'+
    '<small>Signature over Printed Name</small><small>Date: __________________</small></div>';
+  // A small QR (bottom left) with only a link to this transmittal number.
+  const qr=opts.qr&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(opts.qr)?'<div class="qr-mark"><img src="'+opts.qr+'" alt="QR code to open this transmittal in SRII i-TRACK">'+
+   '<span>Scan in i-TRACK</span><span>'+esc(t.number||t.transmittal_number||'')+'</span></div>':'';
   const pageNum=Math.floor(start/20)+1,totalPages=Math.ceil(selected.length/20);
   const footer='<div class="footer"><strong>Address:</strong> '+esc(t.school_address||t.school_name+', San Remigio, Antique')+'</div>';
   pages.push('<section class="sheet">'+header+
@@ -65,7 +71,7 @@ function renderDistrict(t,items){
    '</strong> to San Remigio II District Office are the following documents. The receiving personnel shall sign beside each document actually received.</p>'+
    '<table><thead><tr><th>DOCUMENT / TRACKING ID</th><th>RECEIVER\'S SIGNATURE</th></tr></thead><tbody>'+
    rows+'</tbody></table>'+signer+(totalPages>1?'<div class="page">Page '+pageNum+' of '+totalPages+'</div>':'')+
-   footer+'</section>');
+   qr+footer+'</section>');
  }
  return '<!doctype html><html><head><meta charset="utf-8"><title>School-to-District Transmittal</title><style>'+css+
  '</style></head><body>'+pages.join('')+'</body></html>';

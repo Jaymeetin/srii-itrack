@@ -51,7 +51,8 @@ const shapes={
  search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
  arrowUp:'<path d="M12 19.5V5"/><path d="m6 10.5 6-6 6 6"/>',
  arrowLeft:'<path d="M19.5 12H5"/><path d="m10.5 6-6 6 6 6"/>',
- more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'
+ more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+ qr:'<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5"/>'
 };
 /** One icon per application page, shared by the desktop sidebar and the mobile menu. */
 window.ITRACK_NAV_ICONS=Object.freeze({dashboard:'home',announcements:'megaphone',templates:'folder',notifications:'bell',monitoring:'chart',documents:'fileText',division:'send',district:'building',retrieval:'inbox',reports:'barChart','system-recovery':'history','feedback-admin':'message',feedback:'message',settings:'sliders',verification:'clipboardCheck','school-files':'paperclip',approvals:'userCheck','document-types':'tag',archive:'archive','document-control':'trash','system-updates':'refresh'});
