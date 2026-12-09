@@ -52,6 +52,7 @@ const shapes={
  arrowUp:'<path d="M12 19.5V5"/><path d="m6 10.5 6-6 6 6"/>',
  arrowLeft:'<path d="M19.5 12H5"/><path d="m10.5 6-6 6 6 6"/>',
  more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+ crop:'<path d="M6.5 2.5v13a2 2 0 0 0 2 2h13"/><path d="M17.5 21.5v-13a2 2 0 0 0-2-2h-13"/>',
  qr:'<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5"/>'
 };
 /** One icon per application page, shared by the desktop sidebar and the mobile menu. */
