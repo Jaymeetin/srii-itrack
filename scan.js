@@ -213,7 +213,7 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
   if(!pages.includes(p))return;
   try{
    const work=await workOf(p);
-   if(cutAuto&&!p.checked&&paper()){p.checked=true;const q=paper().detect(work,{size:320});if(q){p.quad=q;p.auto=true;}}
+   if(cutAuto&&!p.checked&&paper()){p.checked=true;const q=paper().detect(work);if(q){p.quad=q;p.auto=true;}}
    const key=look+'|'+p.turn+'|'+JSON.stringify(p.quad);
    if(p.thumbKey!==key){
     const c=finish(work,p,look,THUMB_SIDE),blob=await toBlob(c,0.85);
@@ -248,7 +248,7 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
   if(!cam)return;
   const video=cam.querySelector('video'),g=cam.querySelector('.cam-guide');
   if(video&&g&&video.videoWidth&&!shooting&&cutAuto&&paper()&&!document.hidden){
-   let q=null;try{q=paper().detect(video,{size:200});}catch(_){q=null;}
+   let q=null;try{q=paper().detect(video,{live:true});}catch(_){q=null;}
    const r=g.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
    g.width=Math.round(r.width*dpr);g.height=Math.round(r.height*dpr);
    const ctx=g.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
@@ -395,7 +395,7 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
    if(what==='cancel'){closeCrop();return;}
    if(what==='whole'){quad=FULL();paint();say.textContent='The whole photo will be used.';return;}
    if(what==='auto'){
-    const q=P&&P.detect(work,{size:420});
+    const q=P&&P.detect(work,{loose:true});
     if(q){quad=q.map(x=>({...x}));paint();say.textContent='Found the paper. Drag a dot if a corner is off.';}
     else say.textContent='Could not find the paper’s edges here. Drag the 4 dots to the corners yourself.';
     return;
