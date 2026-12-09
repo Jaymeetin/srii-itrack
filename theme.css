@@ -1630,6 +1630,23 @@ button.ch-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .pick-change>summary::-webkit-details-marker{display:none}
 .pick-change>summary strong{color:var(--text-2);font-weight:600}
 .pick-change>summary span{color:var(--primary);font-weight:600}
+/* v104: documents saved for the school or as a record, offered on transmittals */
+.pick-group-note{margin:-2px 0 4px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.pick-row.pick-other:not(:has(.pick-card input:checked)){border-color:var(--line);background:var(--raised)}
+.pick-row.pick-other:has(.pick-card input:checked){border-color:var(--primary);background:var(--paper)}
+.pick-row.pick-other:not(:has(.pick-card input:checked)) .pick-change,
+.pick-row.pick-other:not(:has(.pick-card input:checked)) .pick-return{display:none}
+.pick-other .pick-card:not(:has(input:checked)) .pick-main strong{color:var(--text-2);text-decoration:none}
+.pick-return{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;margin:0;padding:0 14px 10px 50px;border:0}
+.pick-return legend{float:left;margin:0 4px 0 0;padding:0;font-size:12.5px;font-weight:600;color:var(--text-2)}
+.pick-return label{position:relative;display:inline-flex}
+.pick-return input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.pick-return span{display:inline-flex;align-items:center;min-height:34px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;
+  background:var(--paper);color:var(--text-2);font-size:13px;font-weight:600}
+.pick-return input:checked+span{border-color:var(--primary);background:var(--note-bg);color:var(--primary)}
+.pick-return input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+.other-add-row .pick-return{flex-basis:100%;padding:8px 0 2px}
+@media(max-width:620px){.pick-return{padding-left:14px}.pick-return legend{float:none;width:100%;margin-bottom:2px}}
 .pick-change[open]>summary{margin-bottom:8px}
 .pick-change select{max-width:420px}
 .guide-who .pick-change{padding:0}

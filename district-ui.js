@@ -6,7 +6,7 @@
 (()=>{
 'use strict';
 const icon=(name)=>typeof window.ITRACK_ICON==='function'?window.ITRACK_ICON(name):'';
-window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,receiptButton}){
+window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,receiptButton,otherReturnPick,otherFrom}){
  const data=state.districtData||{},schools=(state.schools||[]).filter(x=>x.is_active);
  const mine=state.profile?.id;
  const admin=['main_admin','backup_admin'].includes(state.profile?.role);
@@ -19,6 +19,8 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,r
  state.districtSchoolId=schoolId;
  const school=schools.find(s=>s.id===schoolId);
  const eligible=(data.eligible||[]).filter(d=>d.school_id===schoolId);
+ // Saved for the school or as a record: can be added too (they then go to the District Office).
+ const others=typeof otherReturnPick==='function'?(state.otherEligible||[]).filter(d=>!d.school_id||d.school_id===schoolId):[];
  const trans=data.transmittals||[],items=data.items||[],claims=data.claimable||[];
  const selectedId=trans.some(x=>x.id===state.districtSelected)?state.districtSelected:trans[0]?.id;
  const chosen=trans.find(x=>x.id===selectedId);
@@ -39,6 +41,8 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,r
  // Everything starts included; the sets are refilled whenever the list itself changes.
  const createKey=schoolId+':'+eligible.map(d=>d.id).join(',');
  if(state.districtPickKey!==createKey){state.districtPicked=new Set(eligible.map(d=>d.id));state.districtPickKey=createKey;}
+ const otherKey=schoolId+':'+others.map(d=>d.id).join(',');
+ if(state.districtOtherKey!==otherKey){state.districtOtherPicked=new Set([...(state.districtOtherPicked||[])].filter(id=>others.some(d=>d.id===id)));state.districtOtherKey=otherKey;}
  const submitKey=selectedId+':'+draft.map(d=>d.id).join(',');
  if(state.districtSubmitKey!==submitKey){state.districtSubmitPicked=new Set(draft.map(d=>d.id));state.districtSubmitKey=submitKey;}
 
@@ -46,6 +50,13 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,r
   '<span class="pick-tick" aria-hidden="true">'+icon('check')+'</span>'+
   '<span class="pick-main"><strong>'+esc(d.document_label||d.subject)+'</strong><small>'+esc(d.tracking_number)+' · '+
   (d.return_required?'For Return':'No Return, completes once handed over')+'</small></span></label>';
+ // Not going to the District yet: starts left out; when added, asks if it comes back.
+ const otherCard=d=>{const on=state.districtOtherPicked?.has(d.id);
+  return '<div class="pick-row pick-other">'+
+   '<label class="pick-card"><input type="checkbox" class="district-other-pick" value="'+esc(d.id)+'"'+(on?' checked':'')+'>'+
+   '<span class="pick-tick" aria-hidden="true">'+icon('check')+'</span>'+
+   '<span class="pick-main"><strong>'+esc(d.subject)+'</strong><small>'+esc(d.tracking_number)+' · '+esc(otherFrom(d))+'</small></span></label>'+
+   otherReturnPick(d)+'</div>';};
  const pickBar=(countId,on,total,scope)=>'<div class="pick-toolbar"><span id="'+countId+'">'+on+' of '+total+' included</span>'+
   '<span class="pick-toolbar-links"><button type="button" class="link-button" data-a="pick-all" data-scope="'+scope+'">Include all</button>'+
   '<button type="button" class="link-button" data-a="pick-none" data-scope="'+scope+'">Leave all out</button></span></div>';
@@ -86,17 +97,23 @@ window.ITRACK_DISTRICT_VIEW=function(state,{esc,date,label,proofBox,receiptBox,r
  let head,body;
  if(creating){
   const defaultAddress=school?.postal_address||((school?.name||'School')+', San Remigio, Antique');
-  const on=eligible.filter(d=>state.districtPicked.has(d.id)).length;
+  const on=eligible.filter(d=>state.districtPicked.has(d.id)).length+others.filter(d=>state.districtOtherPicked?.has(d.id)).length;
+  const total=eligible.length+others.length;
   head='<div class="guide-head"><div><span class="small muted">Starting a</span><strong>New District transmittal</strong></div></div>';
   body=(schools.length>1&&chooseSchool?'<div class="field guide-field"><label for="district-school">School sending the documents</label><select id="district-school">'+
     schools.map(s=>'<option value="'+esc(s.id)+'"'+(s.id===schoolId?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div>':
     '<input type="hidden" id="district-school" value="'+esc(schoolId||'')+'">')+
-   (eligible.length?
-    '<p class="guide-lead">'+plural(eligible.length,'document')+' from <strong>'+esc(school?.name||'this school')+'</strong> '+(eligible.length===1?'is':'are')+' ready for the District Office, and '+
-     (eligible.length===1?'it is':'all are')+' included. <strong>Tap a document to leave it out.</strong></p>'+
-    pickBar('district-pick-count',on,eligible.length,'#district-create-list')+
+   (total?
+    (eligible.length?'<p class="guide-lead">'+plural(eligible.length,'document')+' from <strong>'+esc(school?.name||'this school')+'</strong> '+(eligible.length===1?'is':'are')+' ready for the District Office, and '+
+     (eligible.length===1?'it is':'all are')+' included. <strong>Tap a document to leave it out.</strong></p>':
+     '<p class="guide-lead">Nothing was routed to the District Office yet. <strong>Tap a document below to add it.</strong></p>')+
+    pickBar('district-pick-count',on,total,'#district-create-list')+
     '<div class="pick-list" id="district-create-list" data-count="district-pick-count" data-button="district-create-btn">'+
-     eligible.map(d=>pickCard(d,'district-eligible-pick',state.districtPicked)).join('')+'</div>'+
+     (eligible.length&&others.length?'<h4 class="pick-group">Going to the District</h4>':'')+
+     eligible.map(d=>pickCard(d,'district-eligible-pick',state.districtPicked)).join('')+
+     (others.length?'<h4 class="pick-group">Other documents you can add</h4>'+
+      '<p class="pick-group-note">Saved for your school or as a record. Tap one to add it; it will then be going to the District Office.</p>'+
+      others.map(otherCard).join(''):'')+'</div>'+
     '<details class="pick-change guide-address"><summary>School address on the slip: <strong>'+esc(defaultAddress)+'</strong> <span>Change</span></summary>'+
      '<input id="district-address" value="'+esc(defaultAddress)+'" maxlength="250" aria-label="School address printed on the slip"></details>'+
     foot('','<button class="btn" data-a="district-create" id="district-create-btn"'+(!on?' disabled':'')+'>Create transmittal <span class="pick-n">('+on+')</span>'+icon('chevronRight')+'</button>'):

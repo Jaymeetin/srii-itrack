@@ -362,8 +362,8 @@ async function load(){
    state.docAdminData=data||{documents:[],total_matching:0};
   })());
   if(state.view==='district')tasks.push((async()=>{
-     const {data,error}=await db.rpc('i_track_district_list');
-     if(error)throw error;state.districtData=data||{};
+     const [{data,error},others]=await Promise.all([db.rpc('i_track_district_list'),loadOtherEligible()]);
+     if(error)throw error;state.districtData=data||{};state.otherEligible=others;
      const able=new Set((data?.eligible||[]).map(x=>x.id));
      const drafts=new Set((data?.items||[]).filter(x=>x.item_status==='in_transmittal').map(x=>x.id));
      state.districtPicked=new Set([...state.districtPicked].filter(id=>able.has(id)));
@@ -387,7 +387,7 @@ async function load(){
     state.retrievalTurnoverPicked=new Set([...state.retrievalTurnoverPicked].filter(id=>validTurnover.has(id)));
     state.retrievalDistrictPicked=new Set([...state.retrievalDistrictPicked].filter(id=>validDistrict.has(id)));
    })());
-   if(state.view==='division')tasks.push((async()=>{const {data,error}=await db.rpc('i_track_division_list');if(error)throw error;state.divisionData=data||{transmittals:[],items:[],eligible:[],people:[]};const deepLink=new URLSearchParams(location.search).get('transmittal');if(deepLink&&state.divisionData.transmittals.some(t=>t.id===deepLink))state.divisionSelected=deepLink;const retrieval=await db.rpc('i_track_division_retrievable');if(retrieval.error)throw retrieval.error;state.divisionRetrievable=retrieval.data||[];})());
+   if(state.view==='division')tasks.push((async()=>{const [{data,error},others]=await Promise.all([db.rpc('i_track_division_list'),loadOtherEligible()]);if(error)throw error;state.otherEligible=others;state.divisionData=data||{transmittals:[],items:[],eligible:[],people:[]};const deepLink=new URLSearchParams(location.search).get('transmittal');if(deepLink&&state.divisionData.transmittals.some(t=>t.id===deepLink))state.divisionSelected=deepLink;const retrieval=await db.rpc('i_track_division_retrievable');if(retrieval.error)throw retrieval.error;state.divisionRetrievable=retrieval.data||[];})());
   if(!isOic()&&['dashboard','documents','notifications'].includes(state.view))tasks.push((async()=>{
    const noticeLimit=state.view==='notifications'?state.notificationLimit:3;
    const [routing,division]=await Promise.all([
@@ -2295,9 +2295,29 @@ function documentPage(){
   '<div class="compact-doc-list">'+(rows.join('')||'<p class="empty">No documents or school submissions found.</p>')+'</div></div>';
 }
 
-function districtPage(){return window.ITRACK_DISTRICT_VIEW?.(state,{esc,date,label,proofBox,receiptBox,receiptButton})||'<p class="note">District transmittal module could not load. Refresh.</p>';}
+function districtPage(){return window.ITRACK_DISTRICT_VIEW?.(state,{esc,date,label,proofBox,receiptBox,receiptButton,otherReturnPick,otherFrom})||'<p class="note">District transmittal module could not load. Refresh.</p>';}
 function documentTypesAdminPage(){return window.ITRACK_TYPES_VIEW?.(state,{esc,date})||'<p class="note">Document Types module could not load. Refresh.</p>';}
 function retrievalPage(){return window.ITRACK_RETRIEVAL_VIEW?.(state,{esc,date,label,divisionStageLabel,receiptBox,receiptButton})||'<p class="note">Retrieval module did not load. Refresh the application.</p>';}
+// Documents saved for "My school" or as a record that may also go on a transmittal (v104).
+async function loadOtherEligible(){
+ const {data,error}=await db.rpc('i_track_transmittal_other_eligible');
+ return error?[]:(Array.isArray(data)?data:[]);
+}
+// "Comes back?" Yes / No beside a document that is not going to the District or Division yet.
+function otherReturnPick(d){
+ const yes=state.otherReturn?.[d.id]??true,name='other-return-'+esc(d.id); // starts on Yes: the paper comes back to its owner
+ return '<fieldset class="pick-return"><legend>Comes back to you?</legend>'+
+  '<label><input type="radio" class="other-return" name="'+name+'" value="yes" data-id="'+esc(d.id)+'"'+(yes?' checked':'')+'><span>Yes, it comes back</span></label>'+
+  '<label><input type="radio" class="other-return" name="'+name+'" value="no" data-id="'+esc(d.id)+'"'+(yes?'':' checked')+'><span>No, the office keeps it</span></label></fieldset>';
+}
+const otherFrom=d=>d.destination==='personal'?'Saved as a record':'Saved for '+(d.school_name||'the school');
+function otherPicks(sel){
+ const list=state.otherEligible||[];
+ return [...document.querySelectorAll(sel)].map(box=>{
+  const d=list.find(x=>x.id===box.value);if(!d)return null;
+  return {id:d.id,return_required:(state.otherReturn?.[d.id]??true)===true};
+ }).filter(Boolean);
+}
 function updatePickList(list){
  if(!list)return;
  const boxes=[...list.querySelectorAll('input[type="checkbox"]:not(:disabled)')];
@@ -2424,7 +2444,7 @@ function divisionPage(){
   '<label class="pick-card"><input type="checkbox" class="'+cls+'" value="'+esc(value)+'"'+(checked?' checked':'')+'>'+
   '<span class="pick-tick" aria-hidden="true">'+ico('check')+'</span>'+
   '<span class="pick-main"><strong>'+esc(title)+'</strong><small>'+meta+'</small></span></label>';
- const pickBar=(countId,total,scope)=>'<div class="pick-toolbar"><span id="'+countId+'">'+total+' of '+total+' included</span>'+
+ const pickBar=(countId,total,scope,on=total)=>'<div class="pick-toolbar"><span id="'+countId+'">'+on+' of '+total+' included</span>'+
   '<span class="pick-toolbar-links"><button type="button" class="link-button" data-a="pick-all" data-scope="'+scope+'">Include all</button>'+
   '<button type="button" class="link-button" data-a="pick-none" data-scope="'+scope+'">Leave all out</button></span></div>';
  const foot=(left,right)=>'<div class="guide-foot">'+(left||'<span></span>')+right+'</div>';
@@ -2435,23 +2455,32 @@ function divisionPage(){
 
  let body='',head='';
  if(creating){
-  const eligibleDocs=data.eligible||[],eligibleComps=data.eligible_compliances||[];
-  const total=eligibleDocs.length+eligibleComps.length;
+  const eligibleDocs=data.eligible||[],eligibleComps=data.eligible_compliances||[],others=state.otherEligible||[];
+  const otherKey=others.map(d=>d.id).join(',');
+  if(state.divisionOtherKey!==otherKey){state.divisionOtherPicked=new Set([...(state.divisionOtherPicked||[])].filter(id=>others.some(d=>d.id===id)));state.divisionOtherKey=otherKey;}
+  const regular=eligibleDocs.length+eligibleComps.length,total=regular+others.length;
+  const on=regular+others.filter(d=>state.divisionOtherPicked.has(d.id)).length;
   const ownerPick=d=>'<details class="pick-change"'+(d.default_owner_id?'':' open')+'><summary>Returns to <strong>'+esc(personName(d.default_owner_id)||'— choose a person')+'</strong> <span>Change</span></summary>'+
    ownerSelect(d.default_owner_id,'division-owner-new-'+d.id,'division-owner-choice')+'</details>';
   const docCards=eligibleDocs.map(d=>'<div class="pick-row division-owner-choice-row">'+
    pickCard('division-pick',d.id,d.subject,esc(d.tracking_number)+' · '+esc(d.document_type||'Document'))+ownerPick(d)+'</div>').join('');
   const compCards=eligibleComps.map(d=>'<div class="pick-row division-owner-choice-row">'+
    pickCard('division-compliance-pick',d.id,d.subject,esc(d.school_name)+' · '+esc(d.tracking_number))+ownerPick(d)+'</div>').join('');
+  // Saved for the school or as a record: start left out; when added they go to Division and ask if they come back.
+  const otherCards=others.map(d=>'<div class="pick-row pick-other division-owner-choice-row">'+
+   pickCard('division-other-pick',d.id,d.subject,esc(d.tracking_number)+' · '+esc(otherFrom(d)),state.divisionOtherPicked.has(d.id))+otherReturnPick(d)+ownerPick(d)+'</div>').join('');
   head='<div class="guide-head"><div><span class="small muted">Starting a</span><strong>New transmittal</strong></div></div>';
-  body=total?'<p class="guide-lead">'+plural(total,'document')+' '+(total===1?'is':'are')+' ready to go to Division, and '+(total===1?'it is':'all are')+' included. <strong>Tap a document to leave it out.</strong></p>'+
-   pickBar('division-pick-count',total,'#division-create-list')+
+  body=total?(regular?'<p class="guide-lead">'+plural(regular,'document')+' '+(regular===1?'is':'are')+' ready to go to Division, and '+(regular===1?'it is':'all are')+' included. <strong>Tap a document to leave it out.</strong></p>':
+    '<p class="guide-lead">Nothing was routed to the Division yet. <strong>Tap a document below to add it.</strong></p>')+
+   pickBar('division-pick-count',total,'#division-create-list',on)+
    '<div class="pick-list" id="division-create-list" data-count="division-pick-count" data-button="division-create-btn">'+
-    (docCards?(compCards?'<h4 class="pick-group">My documents</h4>':'')+docCards:'')+
-    (compCards?'<h4 class="pick-group">Verified school submissions</h4>'+compCards:'')+'</div>'+
+    (docCards?(compCards||otherCards?'<h4 class="pick-group">My documents</h4>':'')+docCards:'')+
+    (compCards?'<h4 class="pick-group">Verified school submissions</h4>'+compCards:'')+
+    (otherCards?'<h4 class="pick-group">Other documents you can add</h4>'+
+     '<p class="pick-group-note">Saved for your school or as a record. Tap one to add it; it will then be going to the Division.</p>'+otherCards:'')+'</div>'+
    '<div class="guide-who">'+ico('user')+'<span><strong id="division-submitter-name">You</strong> will bring them to the Division Office.</span>'+
    '<details class="pick-change"><summary><span>Someone else will</span></summary><select id="division-submitter" aria-label="Who will bring them to Division">'+opts+'</select></details></div>'+
-   foot('','<button class="btn" id="division-create-btn" data-a="division-create">Create transmittal <span class="pick-n">('+total+')</span>'+ico('chevronRight')+'</button>'):
+   foot('','<button class="btn" id="division-create-btn" data-a="division-create"'+(on?'':' disabled')+'>Create transmittal <span class="pick-n">('+on+')</span>'+ico('chevronRight')+'</button>'):
    '<div class="guide-empty">'+ico('inbox')+'<div><strong>Nothing to send to Division yet</strong>'+
    '<span>Documents routed to the Division and verified school submissions appear here automatically.</span></div></div>';
  }else{
@@ -2477,9 +2506,13 @@ function divisionPage(){
     (transmittalLocked?pTag(i.division_status==='received_by_sender'&&i.retrieved_from_division_at?'completed':i.division_status):'')+editMenu(i)+'</div>').join('');
    const addable=[...(data.eligible||[]).map(d=>({kind:'document',id:d.id,title:d.subject,meta:esc(d.tracking_number)+' · '+esc(d.document_type||'Document')})),
     ...(data.eligible_compliances||[]).map(d=>({kind:'compliance',id:d.id,title:d.subject,meta:esc(d.school_name)+' · '+esc(d.tracking_number)}))];
-   const addMore=canEditDraft&&addable.length?'<details class="guide-add"><summary>'+ico('plus')+'Add more documents <span class="small muted">'+addable.length+' available</span></summary>'+
-    '<div class="rt-rows">'+addable.map(x=>'<div class="rt-row"><div class="rt-item-main"><strong>'+esc(x.title)+'</strong><small>'+x.meta+'</small></div>'+
-    '<div class="rt-row-actions"><button class="btn tiny" data-a="draft-add-one" data-kind="'+x.kind+'" data-id="'+esc(x.id)+'">'+ico('plus')+'Add</button></div></div>').join('')+'</div></details>':'';
+   const otherAdd=(state.otherEligible||[]).map(d=>'<div class="rt-row other-add-row"><div class="rt-item-main"><strong>'+esc(d.subject)+'</strong><small>'+esc(d.tracking_number)+' · '+esc(otherFrom(d))+'</small></div>'+
+    '<div class="rt-row-actions"><button class="btn tiny" data-a="draft-add-other" data-id="'+esc(d.id)+'">'+ico('plus')+'Add</button></div>'+otherReturnPick(d)+'</div>').join('');
+   const addCount=addable.length+(state.otherEligible||[]).length;
+   const addMore=canEditDraft&&addCount?'<details class="guide-add"><summary>'+ico('plus')+'Add more documents <span class="small muted">'+addCount+' available</span></summary>'+
+    (addable.length?'<div class="rt-rows">'+addable.map(x=>'<div class="rt-row"><div class="rt-item-main"><strong>'+esc(x.title)+'</strong><small>'+x.meta+'</small></div>'+
+    '<div class="rt-row-actions"><button class="btn tiny" data-a="draft-add-one" data-kind="'+x.kind+'" data-id="'+esc(x.id)+'">'+ico('plus')+'Add</button></div></div>').join('')+'</div>':'')+
+    (otherAdd?'<h4 class="pick-group">Other documents you can add</h4><p class="pick-group-note">Saved for your school or as a record. Adding one sends it to the Division.</p><div class="rt-rows">'+otherAdd+'</div>':'')+'</details>':'';
    const removedHistory=removedItems.length?'<details class="draft-removed-history"><summary>Removed items ('+removedItems.length+')</summary>'+
     removedItems.map(i=>'<p class="small muted">'+esc(i.tracking_number)+' — '+esc(i.document_label)+
      (i.admin_removed?' (moved to recoverable Trash; original physical history retained)':' (removed before submission)')+'</p>').join('')+'</details>':'';
@@ -3603,13 +3636,15 @@ async function click(e){
    if(!school||!school.is_active)throw Error('Choose an active school.');
    const eligible=state.districtData.eligible||[];
    const checked=[...state.districtPicked].filter(id=>eligible.some(x=>x.id===id&&x.school_id===school.id));
-   if(!checked.length)throw Error('Check District-bound documents belonging to the selected school.');
+   const others=otherPicks('#district-create-list .district-other-pick:checked');
+   if(!checked.length&&!others.length)throw Error('Check the documents to bring to the District Office.');
    const addr=clean(document.getElementById('district-address')?.value);
    state.busy=true;try{
-    const {data,error}=await db.rpc('i_track_district_action',{p_action:'create',p_school:school.id,
-     p_address:addr,p_document_ids:checked});
+    const {data,error}=others.length?
+     await db.rpc('i_track_district_create_with_others',{p_school:school.id,p_address:addr,p_document_ids:checked,p_others:others}):
+     await db.rpc('i_track_district_action',{p_action:'create',p_school:school.id,p_address:addr,p_document_ids:checked});
     if(error)throw error;
-    state.districtPicked.clear();state.districtSelected=data.id;state.districtNew=false;
+    state.districtPicked.clear();state.districtOtherPicked?.clear();state.districtSelected=data.id;state.districtNew=false;
     state.districtStep={...(state.districtStep||{}),[data.id]:2};
     await load();pop('District transmittal '+data.number+' created. Next: print the slip.');
    }finally{state.busy=false;}return;
@@ -3774,6 +3809,17 @@ async function click(e){
    state.divisionStep={...(state.divisionStep||{}),[id]:Number(t.dataset.step)||1};show();
    document.querySelector('.guide')?.scrollIntoView({behavior:'smooth',block:'start'});return;
   }
+  if(a==='draft-add-other'){
+   const trans=state.divisionData.transmittals.find(x=>x.id===state.divisionSelected)||state.divisionData.transmittals[0];
+   const d=(state.otherEligible||[]).find(x=>x.id===t.dataset.id);
+   if(!trans||!d)throw Error('Select a transmittal and a document.');
+   const back=(state.otherReturn?.[d.id]??true)===true;
+   state.busy=true;try{
+    const {error}=await db.rpc('i_track_division_add_other',{p_transmittal:trans.id,p_document:d.id,p_return_required:back});
+    if(error)throw error;
+   }finally{state.busy=false;}
+   await load();pop('Added to '+trans.transmittal_number+' ('+(back?'For Return':'No Return')+').');return;
+  }
   if(a==='draft-add-one'){
    const trans=state.divisionData.transmittals.find(x=>x.id===state.divisionSelected)||state.divisionData.transmittals[0];
    if(!trans)throw Error('Select a transmittal.');
@@ -3913,8 +3959,9 @@ async function click(e){
   }
   if(a==='division-new'){state.divisionNew=true;state.transmittalEditing=false;show();return;}
   if(a==='division-create'){
-   const selected=[...document.querySelectorAll('.division-pick:checked,.division-compliance-pick:checked')];
+   const selected=[...document.querySelectorAll('.division-pick:checked,.division-compliance-pick:checked,.division-other-pick:checked')];
    const docs=selected.filter(c=>c.classList.contains('division-pick')).map(c=>c.value);
+   const others=otherPicks('#division-create-list .division-other-pick:checked');
    const compliances=selected.filter(c=>c.classList.contains('division-compliance-pick')).map(c=>c.value);
    const submitter=document.getElementById('division-submitter')?.value;
    if(!selected.length)throw Error('Select a document or verified school submission.');
@@ -3922,12 +3969,13 @@ async function click(e){
    const owners=selected.map(c=>{
     const chosen=c.closest('.division-owner-choice-row')?.querySelector('.division-owner-choice')?.value;
     if(!chosen)throw Error('Choose a rightful owner for each selected document before creating the transmittal.');
-    return {kind:c.classList.contains('division-pick')?'document':'compliance',source_id:c.value,owner_id:chosen};
+    return {kind:c.classList.contains('division-compliance-pick')?'compliance':'document',source_id:c.value,owner_id:chosen};
    });
    state.busy=true;try{
-    const {data,error}=await db.rpc('i_track_create_mixed_transmittal_with_owners',
-     {p_documents:docs,p_compliances:compliances,p_submitter:submitter,p_owners:owners});
-    if(error)throw error;state.divisionSelected=data.id;state.divisionNew=false;state.transmittalEditing=false;
+    const {data,error}=others.length?
+     await db.rpc('i_track_division_create_with_others',{p_documents:docs,p_compliances:compliances,p_submitter:submitter,p_owners:owners,p_others:others}):
+     await db.rpc('i_track_create_mixed_transmittal_with_owners',{p_documents:docs,p_compliances:compliances,p_submitter:submitter,p_owners:owners});
+    if(error)throw error;state.divisionOtherPicked?.clear();state.divisionSelected=data.id;state.divisionNew=false;state.transmittalEditing=false;
     // Bringing them yourself needs no separate "accept" click.
     if(submitter===state.profile.id)await db.rpc('i_track_division_action',{p_action:'accept',p_transmittal:data.id});
     state.divisionStep={...(state.divisionStep||{}),[data.id]:2};
@@ -5091,6 +5139,18 @@ $.addEventListener('change',async e=>{
  if(state.view==='district'&&e.target.matches('input[type="checkbox"].district-eligible-pick')){
   if(e.target.checked)state.districtPicked.add(e.target.value);else state.districtPicked.delete(e.target.value);
   updatePickList(e.target.closest('.pick-list'));
+  return;
+ }
+ if(e.target.matches('input[type="checkbox"].district-other-pick,input[type="checkbox"].division-other-pick')){
+  const store=e.target.classList.contains('district-other-pick')?(state.districtOtherPicked||=new Set()):(state.divisionOtherPicked||=new Set());
+  if(e.target.checked)store.add(e.target.value);else store.delete(e.target.value);
+  updatePickList(e.target.closest('.pick-list'));
+  return;
+ }
+ if(e.target.matches('input[type="radio"].other-return')){
+  state.otherReturn={...(state.otherReturn||{}),[e.target.dataset.id]:e.target.value==='yes'};
+  const row=e.target.closest('.pick-row');const meta=row?.querySelector('.pick-return-note');
+  if(meta)meta.textContent=e.target.value==='yes'?'For Return':'No Return';
   return;
  }
  if(state.view==='district'&&e.target.matches('input[type="checkbox"].district-submit-pick')){
