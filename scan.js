@@ -14,7 +14,7 @@
 const icon=n=>typeof window.ITRACK_ICON==='function'?window.ITRACK_ICON(n):'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MAX_SIDE=1700;              // long side of each page image, in pixels
-const WORK_SIDE=1100;             // picture kept for finding the paper and for the crop screen
+const WORK_SIDE=960;              // picture kept for finding the paper and for the crop screen (small: phones keep one per page)
 const THUMB_SIDE=440;
 const SMALLER={maxSide:1300,quality:.6};
 const A4=[595.28,841.89];         // points
