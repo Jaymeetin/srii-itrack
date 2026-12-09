@@ -87,7 +87,7 @@ function layers(px,w,h,sigma){
 }
 
 /* ---------- 2. edges, with their direction ---------- */
-function edgesOf(ch,w,h){
+function edgesOf(ch,w,h,faint){
  const n=w*h,gx=new Float32Array(n),gy=new Float32Array(n),mag=new Float32Array(n);
  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
   const j=y*w+x;let bx=0,by=0,bm=-1;
@@ -99,7 +99,7 @@ function edgesOf(ch,w,h){
   gx[j]=bx;gy[j]=by;mag[j]=Math.sqrt(bm);
  }
  const sample=[];for(let j=0;j<n;j+=5)sample.push(mag[j]);sample.sort((a,b)=>a-b);
- const floor=sample[sample.length>>2],tau=Math.max(1,Math.min(2.5*sample[sample.length>>1],6*floor+1)); // floor: how grainy plain areas are
+ const floor=sample[sample.length>>2],tau=faint?Math.max(0.3,Math.min(2*sample[sample.length>>1],6*floor+1,2.2*floor)):Math.max(1,Math.min(2.5*sample[sample.length>>1],6*floor+1)); // floor: how grainy plain areas are
  // thin: keep a pixel only where the change is strongest across the edge
  const edge=new Uint8Array(n);
  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
@@ -246,7 +246,7 @@ function side(l,P,Q){
 }
 const sideOk=(l,v)=>l.border||(v.cov>=0.6&&v.con>=0.35&&v.calm>=0.25&&v.same>=0.5);
 const DEG=Math.PI/180;
-function bestQuad(lines,w,h,floor,ch){
+function bestQuad(lines,w,h,floor,ch,maxBorders){
  const m=lines.length,minSide=0.05*Math.min(w,h),pairs=[];
  const apart=(a,b)=>{let d=Math.abs(a.th-b.th);return d>Math.PI/2?Math.PI-d:d;};
  const mid=(a,b)=>{let x=a.th,y=b.th;if(Math.abs(x-y)>Math.PI/2){if(x<y)x+=Math.PI;else y+=Math.PI;}return ((x+y)/2)%Math.PI;};
@@ -277,7 +277,7 @@ function bestQuad(lines,w,h,floor,ch){
    const X=cross[i],Y=cross[j];
    if(apart(X.B,Y.B)>50*DEG||(X.B.border&&Y.B.border&&apart(X.B,Y.B)>DEG)||far(X.B,Y.B)<minSide)continue;
    const S=[A,X.B,C,Y.B],nb=(A.border?1:0)+(X.B.border?1:0)+(C.border?1:0)+(Y.B.border?1:0);
-   if(nb>2||nb===4)continue;
+   if(nb>maxBorders||nb===4)continue;
    const K=[Y.ka,X.ka,X.kc,Y.kc]; // side i runs from corner i to corner i+1
    if(!convex(K))continue;
    const Ar=polyArea(K);if(Ar<0.015*area||Ar>0.985*area)continue;
@@ -401,17 +401,25 @@ function refine(source,quad,borders,size){
 // source: a canvas, image, ImageBitmap or playing video. Returns [tl,tr,br,bl] (0..1) or null when unsure.
 // live: the quick look used a few times a second while the camera is open.
 function detect(source,opt={}){
- const live=!!opt.live,size=opt.size||(live?240:360);
+ const live=!!opt.live,size=opt.size||(live?300:360);
  const pic=pixelsOf(source,size);if(!pic)return null;
  const {w,h,px}=pic;
  const ch=layers(px,w,h,Math.max(0.9,Math.min(w,h)/230));
- const E=edgesOf(ch,w,h);
- const lines=linesOf(E,w,h,live?32:64),kappa=Math.max(7,E.floor*5),calm=Math.max(2.5,E.floor*3+1);
- for(const l of lines)l.info=walk(l,E,ch,w,h,kappa,calm);
- // the photo's own borders count as sides too, for a page that goes past the photo
- lines.push({c:1,s:0,r:0,th:0,border:1},{c:1,s:0,r:w-1,th:0,border:1},{c:0,s:1,r:0,th:Math.PI/2,border:1},{c:0,s:1,r:h-1,th:Math.PI/2,border:1});
- // how clear the edges must be: stricter for the quick live outline, looser when the person asks "Find the paper"
- const found=bestQuad(lines,w,h,opt.loose?0.5:live?0.7:0.58,ch);
+ const look=faint=>{
+  const E=edgesOf(ch,w,h,faint),lines=linesOf(E,w,h,live?48:64);
+  const kappa=faint?Math.max(3,Math.min(7,E.floor*10)):Math.max(7,E.floor*5),calm=Math.max(2.5,E.floor*3+1);
+  for(const l of lines)l.info=walk(l,E,ch,w,h,kappa,calm);
+  // the photo's own borders count as sides too, for a page that goes past the photo
+  lines.push({c:1,s:0,r:0,th:0,border:1},{c:1,s:0,r:w-1,th:0,border:1},{c:0,s:1,r:0,th:Math.PI/2,border:1},{c:0,s:1,r:h-1,th:Math.PI/2,border:1});
+  // how clear the edges must be: stricter for the quick live outline, looser when the person asks "Find the paper"
+  return {E,lines,kappa,calm,found:bestQuad(lines,w,h,opt.loose?0.5:live?0.62:0.58,ch,faint?0:2)};
+ };
+ // First the usual look. White paper on a white table may show only a few shades of difference:
+ // if nothing was found on a plain, clean background, look again for faint edges, but then only
+ // for a sheet lying wholly inside the photo (a line of print on a page that fills the photo is not one).
+ let pass=look(false);
+ if(!pass.found&&pass.E.floor<0.6){const again=look(true);if(again.found)pass=again;}
+ const {E,lines,kappa,calm,found}=pass;
  if(!found)return null;
  let q=found.corners.map(p=>({x:clamp((p.x+0.5)/w,0,1),y:clamp((p.y+0.5)/h,0,1)}));
  if(!live&&opt.refine!==false)q=refine(source,q,found.borders,Math.max(size,opt.fine||960));

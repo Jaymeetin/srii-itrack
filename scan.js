@@ -143,7 +143,7 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
  const pages=[];
  let look=startLook?lookOf(startLook):oldClean===false?'original':'color';
  const cutAuto=autoCrop!=null?!!autoCrop:oldClean!==false;
- let busy=false,stream=null,cam=null,shooting=false,cropView=null,guideTimer=0,nextId=1,queue=Promise.resolve();
+ let busy=false,stream=null,cam=null,shooting=false,cropView=null,guideTimer=0,guideCost=0,nextId=1,queue=Promise.resolve();
  const doneText=doneLabel||'Make PDF and add it';
  const live=canLive(),uid='scan'+(++opened);
  const back=document.createElement('div');back.className='scan-backdrop';
@@ -248,7 +248,8 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
   if(!cam)return;
   const video=cam.querySelector('video'),g=cam.querySelector('.cam-guide');
   if(video&&g&&video.videoWidth&&!shooting&&cutAuto&&paper()&&!document.hidden){
-   let q=null;try{q=paper().detect(video,{live:true});}catch(_){q=null;}
+   const t0=performance.now();let q=null;try{q=paper().detect(video,{live:true});}catch(_){q=null;}
+   guideCost=performance.now()-t0;
    const r=g.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
    g.width=Math.round(r.width*dpr);g.height=Math.round(r.height*dpr);
    const ctx=g.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
@@ -260,7 +261,7 @@ function open({onDone,files,look:startLook,autoCrop,clean:oldClean,title,intro,d
     for(const p of q){ctx.beginPath();ctx.arc(ox+p.x*vw,oy+p.y*vh,6,0,Math.PI*2);ctx.fillStyle='#e7c45a';ctx.fill();}
    }
   }
-  guideTimer=setTimeout(guide,380);
+  guideTimer=setTimeout(guide,Math.max(380,guideCost*3)); // a slow phone looks less often, so the camera stays smooth
  }
  function stopCam(){
   clearTimeout(guideTimer);
